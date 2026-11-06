@@ -1,0 +1,100 @@
+-- name: CreateTicket :one
+INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
+VALUES ($1, $2, $3, 'ABERTO')
+RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em;
+
+-- name: GetTicket :one
+SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+FROM tickets
+WHERE id = $1;
+
+-- name: GetTicketWithPracas :one
+SELECT
+    t.id, t.loja_id, t.numero_senha, t.data_referencia, t.status, t.criado_em, t.atualizado_em, t.finalizado_em,
+    tp.id as tp_id, tp.ticket_id, tp.praca_id, tp.status as tp_status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em as tp_criado_em, tp.atualizado_em as tp_atualizado_em,
+    p.id as p_id, p.loja_id as p_loja_id, p.nome as p_nome, p.descricao as p_descricao, p.cor as p_cor, p.ordem_exibicao as p_ordem_exibicao, p.ativa as p_ativa, p.criado_em as p_criado_em, p.atualizado_em as p_atualizado_em
+FROM tickets t
+LEFT JOIN ticket_pracas tp ON tp.ticket_id = t.id
+LEFT JOIN pracas p ON p.id = tp.praca_id
+WHERE t.id = $1
+ORDER BY p.ordem_exibicao, p.nome;
+
+-- name: ListTicketsByLoja :many
+SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+FROM tickets
+WHERE loja_id = $1
+ORDER BY criado_em DESC
+LIMIT $2 OFFSET $3;
+
+-- name: UpdateTicketStatus :one
+UPDATE tickets
+SET status = $2, atualizado_em = NOW(), finalizado_em = CASE WHEN $2 = 'FINALIZADO' THEN NOW() ELSE finalizado_em END
+WHERE id = $1
+RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em;
+
+-- name: CreateTicketPraca :one
+INSERT INTO ticket_pracas (ticket_id, praca_id, status)
+VALUES ($1, $2, 'PENDENTE')
+RETURNING id, ticket_id, praca_id, status, pronto_em, chamado_em, rechamado_em, retirado_em, criado_em, atualizado_em;
+
+-- name: GetTicketPraca :one
+SELECT id, ticket_id, praca_id, status, pronto_em, chamado_em, rechamado_em, retirado_em, criado_em, atualizado_em
+FROM ticket_pracas
+WHERE ticket_id = $1 AND praca_id = $2;
+
+-- name: ListTicketPracasByTicket :many
+SELECT id, ticket_id, praca_id, status, pronto_em, chamado_em, rechamado_em, retirado_em, criado_em, atualizado_em
+FROM ticket_pracas
+WHERE ticket_id = $1
+ORDER BY criado_em;
+
+-- name: UpdateTicketPracaPronto :one
+UPDATE ticket_pracas
+SET status = 'CHAMADO', pronto_em = NOW(), chamado_em = NOW(), atualizado_em = NOW()
+WHERE ticket_id = $1 AND praca_id = $2 AND status = 'PENDENTE'
+RETURNING id, ticket_id, praca_id, status, pronto_em, chamado_em, rechamado_em, retirado_em, criado_em, atualizado_em;
+
+-- name: UpdateTicketPracaRechamar :one
+UPDATE ticket_pracas
+SET status = 'CHAMADO', rechamado_em = NOW(), atualizado_em = NOW()
+WHERE ticket_id = $1 AND praca_id = $2 AND status = 'CHAMADO'
+RETURNING id, ticket_id, praca_id, status, pronto_em, chamado_em, rechamado_em, retirado_em, criado_em, atualizado_em;
+
+-- name: UpdateTicketPracaRetirar :one
+UPDATE ticket_pracas
+SET status = 'RETIRADO', retirado_em = NOW(), atualizado_em = NOW()
+WHERE ticket_id = $1 AND praca_id = $2 AND status = 'CHAMADO'
+RETURNING id, ticket_id, praca_id, status, pronto_em, chamado_em, rechamado_em, retirado_em, criado_em, atualizado_em;
+
+-- name: CheckAllPracasRetiradas :one
+SELECT COUNT(*) = 0 as all_retiradas
+FROM ticket_pracas
+WHERE ticket_id = $1 AND status != 'RETIRADO';
+
+-- name: GetNextSenhaNumber :one
+SELECT COALESCE(MAX(
+    CASE
+        WHEN numero_senha ~ '^[A-Z][0-9]{3}$' THEN
+            (ASCII(UPPER(SUBSTRING(numero_senha FROM 1 FOR 1))) - 65) * 999 + CAST(SUBSTRING(numero_senha FROM 2 FOR 3) AS INTEGER)
+        ELSE 0
+    END
+), 0) as max_seq
+FROM tickets
+WHERE loja_id = $1 AND data_referencia = $2;
+
+-- name: GetPracasByIds :many
+SELECT id, loja_id, nome, descricao, cor, ordem_exibicao, ativa, criado_em, atualizado_em
+FROM pracas
+WHERE loja_id = $2
+  AND id = ANY($1::uuid[])
+  AND ativa = true;
+
+-- name: GetChamadosByPraca :many
+SELECT
+    tp.id, tp.ticket_id, tp.praca_id, tp.status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em, tp.atualizado_em,
+    t.numero_senha
+FROM ticket_pracas tp
+JOIN tickets t ON t.id = tp.ticket_id
+WHERE tp.praca_id = $1
+  AND tp.status = 'CHAMADO'
+ORDER BY tp.chamado_em ASC;

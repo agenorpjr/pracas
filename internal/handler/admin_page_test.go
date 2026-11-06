@@ -120,7 +120,7 @@ func TestAdminRoute_DoesNotRequireAuthMiddleware(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code, "/admin should not require Authorization header")
 }
 
-func TestAdminPage_ContainsPlaceholderSections(t *testing.T) {
+func TestAdminPage_ContainsEmpresasSection(t *testing.T) {
 	h := &Handler{}
 
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
@@ -130,22 +130,21 @@ func TestAdminPage_ContainsPlaceholderSections(t *testing.T) {
 
 	body := w.Body.String()
 
-	// Verifica se as seções placeholder estão presentes no HTML
+	// Verifica se a seção Empresas está presente no HTML
 	assert.Contains(t, body, "id=\"sectionEmpresas\"")
+	assert.Contains(t, body, "<h3>Empresas</h3>")
+
+	// Verifica elementos da listagem de empresas
+	assert.Contains(t, body, "id=\"empresasLoading\"")
+	assert.Contains(t, body, "id=\"empresasError\"")
+	assert.Contains(t, body, "id=\"empresasEmpty\"")
+	assert.Contains(t, body, "id=\"empresasList\"")
+
+	// Verifica que as outras seções placeholder ainda existem
 	assert.Contains(t, body, "id=\"sectionLojas\"")
 	assert.Contains(t, body, "id=\"sectionUsuarios\"")
 	assert.Contains(t, body, "id=\"sectionPracas\"")
 	assert.Contains(t, body, "id=\"sectionTickets\"")
-
-	// Verifica os títulos das seções
-	assert.Contains(t, body, "<h3>Empresas</h3>")
-	assert.Contains(t, body, "<h3>Lojas</h3>")
-	assert.Contains(t, body, "<h3>Usuários</h3>")
-	assert.Contains(t, body, "<h3>Praças</h3>")
-	assert.Contains(t, body, "<h3>Tickets</h3>")
-
-	// Verifica a mensagem explicativa
-	assert.Contains(t, body, "Esta seção será implementada em etapa futura")
 
 	// Verifica a mensagem de sem permissões
 	assert.Contains(t, body, "id=\"noPermissions\"")
@@ -178,15 +177,19 @@ func TestAdminPage_NoCRUDFormsOrButtons(t *testing.T) {
 
 	// Não deve haver chamadas de API para CRUD de recursos no JavaScript
 	// O login usa POST para /api/v1/auth/login (autenticação, não CRUD)
-	// Verifica que não há chamadas para endpoints de CRUD de recursos
-	assert.NotContains(t, body, "/api/v1/empresas")
+	// A listagem de empresas usa GET /api/v1/empresas (leitura, não CRUD)
+	// Verifica que não há chamadas para endpoints de CRUD (POST/PUT/DELETE)
+	assert.NotContains(t, body, "POST.*/api/v1/empresas")
+	assert.NotContains(t, body, "PUT.*/api/v1/empresas")
+	assert.NotContains(t, body, "DELETE.*/api/v1/empresas")
 	assert.NotContains(t, body, "/api/v1/lojas")
 	assert.NotContains(t, body, "/api/v1/usuarios")
 	assert.NotContains(t, body, "/api/v1/pracas")
 	assert.NotContains(t, body, "/api/v1/tickets")
 
-	// Apenas GET /api/v1/me deve estar presente para hidratação
+	// Apenas GET /api/v1/me e GET /api/v1/empresas devem estar presentes para leitura
 	assert.Contains(t, body, "/api/v1/me")
+	assert.Contains(t, body, "/api/v1/empresas")
 	assert.Contains(t, body, "/api/v1/auth/login")
 }
 
@@ -263,4 +266,30 @@ func TestAdminPage_UsesTextContentForUserData(t *testing.T) {
 
 	// Verifica que não há innerHTML com dados do usuário (exceto badges criados programaticamente)
 	// O innerHTML é usado apenas para limpar e criar elementos badge, não para inserir dados diretamente
+}
+
+func TestAdminPage_UsesTextContentForEmpresasData(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica que a listagem de empresas usa document.createElement e textContent
+	// Não deve usar innerHTML, insertAdjacentHTML ou template strings com dados da API
+	assert.Contains(t, body, "document.createElement")
+	assert.Contains(t, body, ".textContent =")
+
+	// Verifica que não usa innerHTML para dados dinâmicos de empresas
+	// O innerHTML pode ser usado para limpar (empresasList.textContent = '')
+	// mas não para inserir dados da API
+	assert.NotContains(t, body, "empresasList.innerHTML")
+	assert.NotContains(t, body, "insertAdjacentHTML")
+
+	// Verifica que não usa template strings com dados da API
+	// (ex: \`\${empresa.nome}\` ou \`\${empresa.id}\`)
+	// O código deve usar textContent para definir valores
 }

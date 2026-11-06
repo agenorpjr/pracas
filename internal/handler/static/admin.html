@@ -383,7 +383,12 @@
                 <!-- Empresas -->
                 <section id="sectionEmpresas" class="admin-section" style="display: none;">
                     <h3>Empresas</h3>
-                    <p>Esta seção será implementada em etapa futura.</p>
+                    <div id="empresasLoading" class="empresas-loading" style="display: none;">
+                        <span class="loading"></span> Carregando empresas...
+                    </div>
+                    <div id="empresasError" class="empresas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
+                    <div id="empresasEmpty" class="empresas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma empresa encontrada.</div>
+                    <div id="empresasList" class="empresas-list" style="display: none;"></div>
                 </section>
 
                 <!-- Lojas -->
@@ -546,6 +551,12 @@
         const sectionTickets = document.getElementById('sectionTickets');
         const noPermissions = document.getElementById('noPermissions');
 
+        // Empresas elements
+        const empresasLoading = document.getElementById('empresasLoading');
+        const empresasError = document.getElementById('empresasError');
+        const empresasEmpty = document.getElementById('empresasEmpty');
+        const empresasList = document.getElementById('empresasList');
+
         // ============================
         // API Fetch Wrapper
         // ============================
@@ -690,6 +701,8 @@
             if (temPermissao('empresa.gerenciar')) {
                 sectionEmpresas.style.display = 'block';
                 hasAnyPermission = true;
+                // Carrega empresas ao mostrar a seção
+                loadEmpresas();
             }
 
             // Seção Lojas: visível apenas com loja.gerenciar
@@ -782,6 +795,77 @@
                 }
             } catch (error) {
                 // Erro já tratado no apiFetch (401 limpa token e mostra login)
+            }
+        }
+
+        // ============================
+        // Empresas
+        // ============================
+        async function loadEmpresas() {
+            // Mostra loading, esconde outros estados
+            empresasLoading.style.display = 'block';
+            empresasError.style.display = 'none';
+            empresasEmpty.style.display = 'none';
+            empresasList.style.display = 'none';
+            empresasList.textContent = '';
+
+            try {
+                const empresas = await apiFetch('/api/v1/empresas');
+
+                empresasLoading.style.display = 'none';
+
+                if (!empresas || empresas.length === 0) {
+                    empresasEmpty.style.display = 'block';
+                    return;
+                }
+
+                empresas.forEach(empresa => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+
+                    // Nome
+                    if (empresa.nome) {
+                        const nomeEl = document.createElement('div');
+                        nomeEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        nomeEl.textContent = empresa.nome;
+                        card.appendChild(nomeEl);
+                    }
+
+                    // ID (identificador público)
+                    if (empresa.id) {
+                        const idEl = document.createElement('div');
+                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.textContent = 'ID: ' + empresa.id;
+                        card.appendChild(idEl);
+                    }
+
+                    // Status (apenas se o backend retornar)
+                    if (typeof empresa.ativo === 'boolean') {
+                        const statusEl = document.createElement('span');
+                        statusEl.style.cssText = 'display: inline-block; padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 12px;';
+                        if (empresa.ativo) {
+                            statusEl.style.background = 'rgba(0, 255, 136, 0.15)';
+                            statusEl.style.color = 'var(--primary)';
+                            statusEl.style.border = '1px solid rgba(0, 255, 136, 0.3)';
+                            statusEl.textContent = 'Ativo';
+                        } else {
+                            statusEl.style.background = 'rgba(255, 68, 68, 0.15)';
+                            statusEl.style.color = 'var(--danger)';
+                            statusEl.style.border = '1px solid rgba(255, 68, 68, 0.3)';
+                            statusEl.textContent = 'Inativo';
+                        }
+                        card.appendChild(statusEl);
+                    }
+
+                    empresasList.appendChild(card);
+                });
+
+                empresasList.style.display = 'block';
+            } catch (error) {
+                empresasLoading.style.display = 'none';
+                // Erro já tratado no apiFetch (401/403/outros)
+                empresasError.textContent = 'Falha ao carregar empresas. Tente novamente.';
+                empresasError.style.display = 'block';
             }
         }
 

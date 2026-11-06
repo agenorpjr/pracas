@@ -208,4 +208,21 @@ if [ "$TEST_EXIT_CODE" -ne 0 ]; then
     echo "==> Testes falharam com código de saída: $TEST_EXIT_CODE" >&2
 fi
 
-exit "$TEST_EXIT_CODE"
+# ---------------------------------------------------------------------------
+# 11. Executar testes HTTP de integração (Etapa 5.2)
+# ---------------------------------------------------------------------------
+echo "==> Executando testes HTTP de integração: TestHTTPIntegrationSuite"
+
+HTTP_TEST_EXIT_CODE=0
+go test -race -run "TestHTTPIntegrationSuite" -v "./internal/handler/..." || HTTP_TEST_EXIT_CODE=$?
+
+if [ "$HTTP_TEST_EXIT_CODE" -ne 0 ]; then
+    echo "==> Testes HTTP falharam com código de saída: $HTTP_TEST_EXIT_CODE" >&2
+fi
+
+# Retorna erro se qualquer um dos testes falhou
+if [ "$TEST_EXIT_CODE" -ne 0 ] || [ "$HTTP_TEST_EXIT_CODE" -ne 0 ]; then
+    exit 1
+fi
+
+exit 0

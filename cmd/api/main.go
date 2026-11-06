@@ -119,9 +119,9 @@ func main() {
 			// Get ticket (any authenticated user in the same empresa)
 			r.Get("/api/v1/tickets/{ticket_id}", h.GetTicket)
 
-			// Ticket operations (require ticket.operar)
+			// Ticket operations (require ticket.operar with scope)
 			r.Group(func(r chi.Router) {
-				r.Use(auth.RequirePermissao("ticket.operar"))
+				r.Use(auth.RequirePracaAccess(h.AuthSvc()))
 				r.Post("/api/v1/tickets/{ticket_id}/pracas/{praca_id}/pronto", h.TicketPronto)
 				r.Post("/api/v1/tickets/{ticket_id}/pracas/{praca_id}/rechamar", h.TicketRechamar)
 				r.Post("/api/v1/tickets/{ticket_id}/pracas/{praca_id}/retirar", h.TicketRetirar)

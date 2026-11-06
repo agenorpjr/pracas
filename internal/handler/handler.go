@@ -14,6 +14,7 @@ type Handler struct {
 	db         *pgxpool.Pool
 	eventHub   *events.EventHub
 	sseHub     *events.SSEHub
+	authSvc    *auth.AuthorizationService
 }
 
 func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool) *Handler {
@@ -25,6 +26,7 @@ func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool
 		db:         db,
 		eventHub:   eventHub,
 		sseHub:     sseHub,
+		authSvc:    auth.NewAuthorizationService(q),
 	}
 }
 
@@ -36,4 +38,9 @@ func (h *Handler) GetEventHub() *events.EventHub {
 // GetSSEHub retorna o hub SSE
 func (h *Handler) GetSSEHub() *events.SSEHub {
 	return h.sseHub
+}
+
+// AuthSvc retorna o serviço de autorização
+func (h *Handler) AuthSvc() *auth.AuthorizationService {
+	return h.authSvc
 }

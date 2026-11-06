@@ -394,7 +394,12 @@
                 <!-- Lojas -->
                 <section id="sectionLojas" class="admin-section" style="display: none;">
                     <h3>Lojas</h3>
-                    <p>Esta seção será implementada em etapa futura.</p>
+                    <div id="lojasLoading" class="lojas-loading" style="display: none;">
+                        <span class="loading"></span> Carregando lojas...
+                    </div>
+                    <div id="lojasError" class="lojas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
+                    <div id="lojasEmpty" class="lojas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma loja encontrada.</div>
+                    <div id="lojasList" class="lojas-list" style="display: none;"></div>
                 </section>
 
                 <!-- Usuários -->
@@ -557,6 +562,12 @@
         const empresasEmpty = document.getElementById('empresasEmpty');
         const empresasList = document.getElementById('empresasList');
 
+        // Lojas elements
+        const lojasLoading = document.getElementById('lojasLoading');
+        const lojasError = document.getElementById('lojasError');
+        const lojasEmpty = document.getElementById('lojasEmpty');
+        const lojasList = document.getElementById('lojasList');
+
         // ============================
         // API Fetch Wrapper
         // ============================
@@ -709,6 +720,8 @@
             if (temPermissao('loja.gerenciar')) {
                 sectionLojas.style.display = 'block';
                 hasAnyPermission = true;
+                // Carrega lojas ao mostrar a seção
+                loadLojas();
             }
 
             // Seção Usuários: visível apenas com usuario.gerenciar
@@ -866,6 +879,85 @@
                 // Erro já tratado no apiFetch (401/403/outros)
                 empresasError.textContent = 'Falha ao carregar empresas. Tente novamente.';
                 empresasError.style.display = 'block';
+            }
+        }
+
+        // ============================
+        // Lojas
+        // ============================
+        async function loadLojas() {
+            // Mostra loading, esconde outros estados
+            lojasLoading.style.display = 'block';
+            lojasError.style.display = 'none';
+            lojasEmpty.style.display = 'none';
+            lojasList.style.display = 'none';
+            lojasList.textContent = '';
+
+            try {
+                const lojas = await apiFetch('/api/v1/lojas');
+
+                lojasLoading.style.display = 'none';
+
+                if (!lojas || lojas.length === 0) {
+                    lojasEmpty.style.display = 'block';
+                    return;
+                }
+
+                lojas.forEach(loja => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+
+                    // Nome
+                    if (loja.nome) {
+                        const nomeEl = document.createElement('div');
+                        nomeEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        nomeEl.textContent = loja.nome;
+                        card.appendChild(nomeEl);
+                    }
+
+                    // Código
+                    if (loja.codigo) {
+                        const codigoEl = document.createElement('div');
+                        codigoEl.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;';
+                        codigoEl.textContent = 'Código: ' + loja.codigo;
+                        card.appendChild(codigoEl);
+                    }
+
+                    // ID (identificador público)
+                    if (loja.id) {
+                        const idEl = document.createElement('div');
+                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.textContent = 'ID: ' + loja.id;
+                        card.appendChild(idEl);
+                    }
+
+                    // Status (apenas se o backend retornar)
+                    if (typeof loja.ativo === 'boolean') {
+                        const statusEl = document.createElement('span');
+                        statusEl.style.cssText = 'display: inline-block; padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 12px;';
+                        if (loja.ativo) {
+                            statusEl.style.background = 'rgba(0, 255, 136, 0.15)';
+                            statusEl.style.color = 'var(--primary)';
+                            statusEl.style.border = '1px solid rgba(0, 255, 136, 0.3)';
+                            statusEl.textContent = 'Ativo';
+                        } else {
+                            statusEl.style.background = 'rgba(255, 68, 68, 0.15)';
+                            statusEl.style.color = 'var(--danger)';
+                            statusEl.style.border = '1px solid rgba(255, 68, 68, 0.3)';
+                            statusEl.textContent = 'Inativo';
+                        }
+                        card.appendChild(statusEl);
+                    }
+
+                    lojasList.appendChild(card);
+                });
+
+                lojasList.style.display = 'block';
+            } catch (error) {
+                lojasLoading.style.display = 'none';
+                // Erro já tratado no apiFetch (401/403/outros)
+                lojasError.textContent = 'Falha ao carregar lojas. Tente novamente.';
+                lojasError.style.display = 'block';
             }
         }
 

@@ -405,7 +405,12 @@
                 <!-- Usuários -->
                 <section id="sectionUsuarios" class="admin-section" style="display: none;">
                     <h3>Usuários</h3>
-                    <p>Esta seção será implementada em etapa futura.</p>
+                    <div id="usuariosLoading" class="usuarios-loading" style="display: none;">
+                        <span class="loading"></span> Carregando usuários...
+                    </div>
+                    <div id="usuariosError" class="usuarios-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
+                    <div id="usuariosEmpty" class="usuarios-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhum usuário encontrado.</div>
+                    <div id="usuariosList" class="usuarios-list" style="display: none;"></div>
                 </section>
 
                 <!-- Praças -->
@@ -568,6 +573,12 @@
         const lojasEmpty = document.getElementById('lojasEmpty');
         const lojasList = document.getElementById('lojasList');
 
+        // Usuários elements
+        const usuariosLoading = document.getElementById('usuariosLoading');
+        const usuariosError = document.getElementById('usuariosError');
+        const usuariosEmpty = document.getElementById('usuariosEmpty');
+        const usuariosList = document.getElementById('usuariosList');
+
         // ============================
         // API Fetch Wrapper
         // ============================
@@ -728,6 +739,8 @@
             if (temPermissao('usuario.gerenciar')) {
                 sectionUsuarios.style.display = 'block';
                 hasAnyPermission = true;
+                // Carrega usuários ao mostrar a seção
+                loadUsuarios();
             }
 
             // Seção Praças: visível apenas com praca.gerenciar
@@ -958,6 +971,85 @@
                 // Erro já tratado no apiFetch (401/403/outros)
                 lojasError.textContent = 'Falha ao carregar lojas. Tente novamente.';
                 lojasError.style.display = 'block';
+            }
+        }
+
+        // ============================
+        // Usuários
+        // ============================
+        async function loadUsuarios() {
+            // Mostra loading, esconde outros estados
+            usuariosLoading.style.display = 'block';
+            usuariosError.style.display = 'none';
+            usuariosEmpty.style.display = 'none';
+            usuariosList.style.display = 'none';
+            usuariosList.textContent = '';
+
+            try {
+                const usuarios = await apiFetch('/api/v1/usuarios');
+
+                usuariosLoading.style.display = 'none';
+
+                if (!usuarios || usuarios.length === 0) {
+                    usuariosEmpty.style.display = 'block';
+                    return;
+                }
+
+                usuarios.forEach(usuario => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+
+                    // Nome
+                    if (usuario.nome) {
+                        const nomeEl = document.createElement('div');
+                        nomeEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        nomeEl.textContent = usuario.nome;
+                        card.appendChild(nomeEl);
+                    }
+
+                    // Email
+                    if (usuario.email) {
+                        const emailEl = document.createElement('div');
+                        emailEl.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;';
+                        emailEl.textContent = usuario.email;
+                        card.appendChild(emailEl);
+                    }
+
+                    // ID (identificador público)
+                    if (usuario.id) {
+                        const idEl = document.createElement('div');
+                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.textContent = 'ID: ' + usuario.id;
+                        card.appendChild(idEl);
+                    }
+
+                    // Status (apenas se o backend retornar)
+                    if (typeof usuario.ativo === 'boolean') {
+                        const statusEl = document.createElement('span');
+                        statusEl.style.cssText = 'display: inline-block; padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 12px;';
+                        if (usuario.ativo) {
+                            statusEl.style.background = 'rgba(0, 255, 136, 0.15)';
+                            statusEl.style.color = 'var(--primary)';
+                            statusEl.style.border = '1px solid rgba(0, 255, 136, 0.3)';
+                            statusEl.textContent = 'Ativo';
+                        } else {
+                            statusEl.style.background = 'rgba(255, 68, 68, 0.15)';
+                            statusEl.style.color = 'var(--danger)';
+                            statusEl.style.border = '1px solid rgba(255, 68, 68, 0.3)';
+                            statusEl.textContent = 'Inativo';
+                        }
+                        card.appendChild(statusEl);
+                    }
+
+                    usuariosList.appendChild(card);
+                });
+
+                usuariosList.style.display = 'block';
+            } catch (error) {
+                usuariosLoading.style.display = 'none';
+                // Erro já tratado no apiFetch (401/403/outros)
+                usuariosError.textContent = 'Falha ao carregar usuários. Tente novamente.';
+                usuariosError.style.display = 'block';
             }
         }
 

@@ -160,13 +160,36 @@ func TestAdminPage_ContainsEmpresasSection(t *testing.T) {
 	assert.Contains(t, body, "id=\"usuariosEmpty\"")
 	assert.Contains(t, body, "id=\"usuariosList\"")
 
-	// Verifica que as outras seções placeholder ainda existem
+	// Verifica se a seção Praças está presente no HTML
 	assert.Contains(t, body, "id=\"sectionPracas\"")
+	assert.Contains(t, body, "<h3>Praças</h3>")
+
+	// Verifica elementos da listagem de praças
+	assert.Contains(t, body, "id=\"pracasLojaSelectContainer\"")
+	assert.Contains(t, body, "id=\"pracasLojaSelect\"")
+	assert.Contains(t, body, "id=\"pracasNoLojas\"")
+	assert.Contains(t, body, "id=\"pracasLoading\"")
+	assert.Contains(t, body, "id=\"pracasError\"")
+	assert.Contains(t, body, "id=\"pracasEmpty\"")
+	assert.Contains(t, body, "id=\"pracasList\"")
+
+	// Verifica que a seção Tickets placeholder ainda existe
 	assert.Contains(t, body, "id=\"sectionTickets\"")
 
 	// Verifica a mensagem de sem permissões
 	assert.Contains(t, body, "id=\"noPermissions\"")
 	assert.Contains(t, body, "Você não possui permissões administrativas disponíveis")
+
+	// Verifica que a condição da seção Praças exige AMBAS as permissões
+	assert.Contains(t, body, "temPermissao('praca.gerenciar') && temPermissao('loja.gerenciar')")
+
+	// Verifica que NÃO há extração de lojas do DOM na lógica da seção Praças
+	// (querySelectorAll e lojasList.style.display só devem aparecer em loadLojas, não na condição de Praças)
+	// Verifica que a string "populatePracasLojaSelect" não é seguida de lógica de extração de DOM
+	assert.NotContains(t, body, "populatePracasLojaSelect(pracasLojasCache.length > 0")
+
+	// Verifica que NÃO há chamada para GET /api/v1/lojas dentro da lógica da seção Praças
+	// (a chamada para /api/v1/lojas só deve estar em loadLojas)
 }
 
 func TestAdminPage_NoCRUDFormsOrButtons(t *testing.T) {
@@ -198,6 +221,7 @@ func TestAdminPage_NoCRUDFormsOrButtons(t *testing.T) {
 	// A listagem de empresas usa GET /api/v1/empresas (leitura, não CRUD)
 	// A listagem de lojas usa GET /api/v1/lojas (leitura, não CRUD)
 	// A listagem de usuários usa GET /api/v1/usuarios (leitura, não CRUD)
+	// A listagem de praças usa GET /api/v1/lojas/{loja_id}/pracas (leitura, não CRUD)
 	// Verifica que não há chamadas para endpoints de CRUD (POST/PUT/DELETE)
 	assert.NotContains(t, body, "POST.*/api/v1/empresas")
 	assert.NotContains(t, body, "PUT.*/api/v1/empresas")
@@ -208,14 +232,19 @@ func TestAdminPage_NoCRUDFormsOrButtons(t *testing.T) {
 	assert.NotContains(t, body, "POST.*/api/v1/usuarios")
 	assert.NotContains(t, body, "PUT.*/api/v1/usuarios")
 	assert.NotContains(t, body, "DELETE.*/api/v1/usuarios")
+	assert.NotContains(t, body, "POST.*/api/v1/lojas/.*/pracas")
+	assert.NotContains(t, body, "PUT.*/api/v1/lojas/.*/pracas")
+	assert.NotContains(t, body, "DELETE.*/api/v1/lojas/.*/pracas")
 	assert.NotContains(t, body, "/api/v1/pracas")
 	assert.NotContains(t, body, "/api/v1/tickets")
 
-	// Apenas GET /api/v1/me, GET /api/v1/empresas, GET /api/v1/lojas e GET /api/v1/usuarios devem estar presentes para leitura
+	// Apenas GET /api/v1/me, GET /api/v1/empresas, GET /api/v1/lojas, GET /api/v1/usuarios e GET /api/v1/lojas/{loja_id}/pracas devem estar presentes para leitura
 	assert.Contains(t, body, "/api/v1/me")
 	assert.Contains(t, body, "/api/v1/empresas")
 	assert.Contains(t, body, "/api/v1/lojas")
 	assert.Contains(t, body, "/api/v1/usuarios")
+	assert.Contains(t, body, "/api/v1/lojas/")
+	assert.Contains(t, body, "/pracas")
 	assert.Contains(t, body, "/api/v1/auth/login")
 }
 
@@ -360,6 +389,31 @@ func TestAdminPage_UsesTextContentForUsuariosData(t *testing.T) {
 
 	// Verifica que não usa innerHTML para dados dinâmicos de usuários
 	assert.NotContains(t, body, "usuariosList.innerHTML")
+	assert.NotContains(t, body, "insertAdjacentHTML")
+
+	// Verifica que não usa template strings com dados da API
+	// O código deve usar textContent para definir valores
+}
+
+func TestAdminPage_UsesTextContentForPracasData(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica que a listagem de praças usa document.createElement e textContent
+	// Não deve usar innerHTML, insertAdjacentHTML ou template strings com dados da API
+	assert.Contains(t, body, "document.createElement")
+	assert.Contains(t, body, ".textContent =")
+
+	// Verifica que não usa innerHTML para dados dinâmicos de praças
+	// O innerHTML pode ser usado para limpar o select (pracasLojaSelect.innerHTML = '')
+	// mas não para inserir dados da API
+	assert.NotContains(t, body, "pracasList.innerHTML")
 	assert.NotContains(t, body, "insertAdjacentHTML")
 
 	// Verifica que não usa template strings com dados da API

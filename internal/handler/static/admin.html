@@ -416,7 +416,19 @@
                 <!-- Praças -->
                 <section id="sectionPracas" class="admin-section" style="display: none;">
                     <h3>Praças</h3>
-                    <p>Esta seção será implementada em etapa futura.</p>
+                    <div id="pracasLojaSelectContainer" class="pracas-loja-select-container" style="display: none; margin-bottom: 16px;">
+                        <label for="pracasLojaSelect" style="display: block; font-size: 0.85rem; font-weight: 500; color: var(--text-color); margin-bottom: 6px;">Selecione a loja</label>
+                        <select id="pracasLojaSelect" style="width: 100%; padding: 10px 12px; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-color); font-size: 0.95rem;">
+                            <option value="" disabled selected>Carregando lojas...</option>
+                        </select>
+                    </div>
+                    <div id="pracasNoLojas" class="pracas-no-lojas" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma loja disponível para listar praças.</div>
+                    <div id="pracasLoading" class="pracas-loading" style="display: none;">
+                        <span class="loading"></span> Carregando praças...
+                    </div>
+                    <div id="pracasError" class="pracas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
+                    <div id="pracasEmpty" class="pracas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma praça encontrada.</div>
+                    <div id="pracasList" class="pracas-list" style="display: none;"></div>
                 </section>
 
                 <!-- Tickets -->
@@ -578,6 +590,15 @@
         const usuariosError = document.getElementById('usuariosError');
         const usuariosEmpty = document.getElementById('usuariosEmpty');
         const usuariosList = document.getElementById('usuariosList');
+
+        // Praças elements
+        const pracasLojaSelectContainer = document.getElementById('pracasLojaSelectContainer');
+        const pracasLojaSelect = document.getElementById('pracasLojaSelect');
+        const pracasNoLojas = document.getElementById('pracasNoLojas');
+        const pracasLoading = document.getElementById('pracasLoading');
+        const pracasError = document.getElementById('pracasError');
+        const pracasEmpty = document.getElementById('pracasEmpty');
+        const pracasList = document.getElementById('pracasList');
 
         // ============================
         // API Fetch Wrapper
@@ -743,10 +764,12 @@
                 loadUsuarios();
             }
 
-            // Seção Praças: visível apenas com praca.gerenciar
-            if (temPermissao('praca.gerenciar')) {
+            // Seção Praças: visível apenas com praca.gerenciar E loja.gerenciar
+            if (temPermissao('praca.gerenciar') && temPermissao('loja.gerenciar')) {
                 sectionPracas.style.display = 'block';
                 hasAnyPermission = true;
+                // Popula select de lojas usando apenas o cache (dados já carregados pela seção Lojas)
+                populatePracasLojaSelect(pracasLojasCache);
             }
 
             // Seção Tickets: visível apenas com ticket.gerenciar
@@ -966,6 +989,18 @@
                 });
 
                 lojasList.style.display = 'block';
+
+                // Atualiza cache de lojas para uso na seção Praças
+                pracasLojasCache = lojas.map(loja => ({
+                    id: loja.id,
+                    nome: loja.nome,
+                    codigo: loja.codigo
+                }));
+
+                // Se a seção Praças já está visível, popula o select
+                if (sectionPracas.style.display === 'block') {
+                    populatePracasLojaSelect(pracasLojasCache);
+                }
             } catch (error) {
                 lojasLoading.style.display = 'none';
                 // Erro já tratado no apiFetch (401/403/outros)
@@ -1052,6 +1087,138 @@
                 usuariosError.style.display = 'block';
             }
         }
+
+        // ============================
+        // Praças
+        // ============================
+        let pracasLojasCache = []; // Cache das lojas carregadas
+
+        function populatePracasLojaSelect(lojas) {
+            pracasLojasCache = lojas || [];
+            pracasLojaSelect.innerHTML = ''; // Limpa options
+
+            if (pracasLojasCache.length === 0) {
+                pracasLojaSelectContainer.style.display = 'none';
+                pracasNoLojas.style.display = 'block';
+                pracasList.style.display = 'none';
+                pracasEmpty.style.display = 'none';
+                pracasError.style.display = 'none';
+                return;
+            }
+
+            pracasNoLojas.style.display = 'none';
+
+            // Adiciona option placeholder
+            const placeholderOption = document.createElement('option');
+            placeholderOption.value = '';
+            placeholderOption.disabled = true;
+            placeholderOption.selected = true;
+            placeholderOption.textContent = 'Selecione uma loja...';
+            pracasLojaSelect.appendChild(placeholderOption);
+
+            // Adiciona cada loja como option
+            pracasLojasCache.forEach(loja => {
+                const option = document.createElement('option');
+                option.value = loja.id;
+                option.textContent = loja.nome + (loja.codigo ? ' (' + loja.codigo + ')' : '');
+                pracasLojaSelect.appendChild(option);
+            });
+
+            pracasLojaSelectContainer.style.display = 'block';
+
+            // Se houver apenas uma loja, seleciona automaticamente
+            if (pracasLojasCache.length === 1) {
+                pracasLojaSelect.value = pracasLojasCache[0].id;
+                loadPracas(pracasLojasCache[0].id);
+            }
+        }
+
+        async function loadPracas(lojaId) {
+            if (!lojaId) {
+                pracasList.style.display = 'none';
+                pracasEmpty.style.display = 'none';
+                pracasError.style.display = 'none';
+                return;
+            }
+
+            // Mostra loading, esconde outros estados
+            pracasLoading.style.display = 'block';
+            pracasError.style.display = 'none';
+            pracasEmpty.style.display = 'none';
+            pracasList.style.display = 'none';
+            pracasList.textContent = '';
+
+            try {
+                const pracas = await apiFetch('/api/v1/lojas/' + encodeURIComponent(lojaId) + '/pracas');
+
+                pracasLoading.style.display = 'none';
+
+                if (!pracas || pracas.length === 0) {
+                    pracasEmpty.style.display = 'block';
+                    return;
+                }
+
+                pracas.forEach(praca => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+
+                    // Nome
+                    if (praca.nome) {
+                        const nomeEl = document.createElement('div');
+                        nomeEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        nomeEl.textContent = praca.nome;
+                        card.appendChild(nomeEl);
+                    }
+
+                    // ID (identificador público)
+                    if (praca.id) {
+                        const idEl = document.createElement('div');
+                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.textContent = 'ID: ' + praca.id;
+                        card.appendChild(idEl);
+                    }
+
+                    // Status (apenas se o backend retornar)
+                    if (typeof praca.ativa === 'boolean') {
+                        const statusEl = document.createElement('span');
+                        statusEl.style.cssText = 'display: inline-block; padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 12px;';
+                        if (praca.ativa) {
+                            statusEl.style.background = 'rgba(0, 255, 136, 0.15)';
+                            statusEl.style.color = 'var(--primary)';
+                            statusEl.style.border = '1px solid rgba(0, 255, 136, 0.3)';
+                            statusEl.textContent = 'Ativa';
+                        } else {
+                            statusEl.style.background = 'rgba(255, 68, 68, 0.15)';
+                            statusEl.style.color = 'var(--danger)';
+                            statusEl.style.border = '1px solid rgba(255, 68, 68, 0.3)';
+                            statusEl.textContent = 'Inativa';
+                        }
+                        card.appendChild(statusEl);
+                    }
+
+                    pracasList.appendChild(card);
+                });
+
+                pracasList.style.display = 'block';
+            } catch (error) {
+                pracasLoading.style.display = 'none';
+                // Erro já tratado no apiFetch (401/403/outros)
+                pracasError.textContent = 'Falha ao carregar praças. Tente novamente.';
+                pracasError.style.display = 'block';
+            }
+        }
+
+        // Event listener para mudança de loja
+        pracasLojaSelect.addEventListener('change', (e) => {
+            const lojaId = e.target.value;
+            if (lojaId) {
+                loadPracas(lojaId);
+            } else {
+                pracasList.style.display = 'none';
+                pracasEmpty.style.display = 'none';
+                pracasError.style.display = 'none';
+            }
+        });
 
         // ============================
         // Event Listeners

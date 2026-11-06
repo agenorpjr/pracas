@@ -66,6 +66,9 @@ func main() {
 	// Public routes
 	r.Post("/api/v1/auth/login", h.Login)
 
+	// Admin page (no auth required - login page)
+	h.RegisterAdminRoutes(r)
+
 	// Public panel routes (no auth required)
 	h.RegisterPublicoRoutes(r)
 

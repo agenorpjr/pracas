@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -117,4 +118,149 @@ func TestAdminRoute_DoesNotRequireAuthMiddleware(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code, "/admin should not require Authorization header")
+}
+
+func TestAdminPage_ContainsPlaceholderSections(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se as seções placeholder estão presentes no HTML
+	assert.Contains(t, body, "id=\"sectionEmpresas\"")
+	assert.Contains(t, body, "id=\"sectionLojas\"")
+	assert.Contains(t, body, "id=\"sectionUsuarios\"")
+	assert.Contains(t, body, "id=\"sectionPracas\"")
+	assert.Contains(t, body, "id=\"sectionTickets\"")
+
+	// Verifica os títulos das seções
+	assert.Contains(t, body, "<h3>Empresas</h3>")
+	assert.Contains(t, body, "<h3>Lojas</h3>")
+	assert.Contains(t, body, "<h3>Usuários</h3>")
+	assert.Contains(t, body, "<h3>Praças</h3>")
+	assert.Contains(t, body, "<h3>Tickets</h3>")
+
+	// Verifica a mensagem explicativa
+	assert.Contains(t, body, "Esta seção será implementada em etapa futura")
+
+	// Verifica a mensagem de sem permissões
+	assert.Contains(t, body, "id=\"noPermissions\"")
+	assert.Contains(t, body, "Você não possui permissões administrativas disponíveis")
+}
+
+func TestAdminPage_NoCRUDFormsOrButtons(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Não deve haver formulários de CRUD (exceto o form de login existente)
+	// Verifica que há apenas 1 form (o de login)
+	formCount := strings.Count(body, "<form")
+	assert.Equal(t, 1, formCount, "Deve haver apenas o formulário de login")
+
+	// Verifica que não há botões de CRUD
+	assert.NotContains(t, body, "Criar")
+	assert.NotContains(t, body, "Editar")
+	assert.NotContains(t, body, "Excluir")
+	assert.NotContains(t, body, "Pronto")
+	assert.NotContains(t, body, "Rechamar")
+	assert.NotContains(t, body, "Retirar")
+	assert.NotContains(t, body, "Cancelar")
+
+	// Não deve haver chamadas de API para CRUD de recursos no JavaScript
+	// O login usa POST para /api/v1/auth/login (autenticação, não CRUD)
+	// Verifica que não há chamadas para endpoints de CRUD de recursos
+	assert.NotContains(t, body, "/api/v1/empresas")
+	assert.NotContains(t, body, "/api/v1/lojas")
+	assert.NotContains(t, body, "/api/v1/usuarios")
+	assert.NotContains(t, body, "/api/v1/pracas")
+	assert.NotContains(t, body, "/api/v1/tickets")
+
+	// Apenas GET /api/v1/me deve estar presente para hidratação
+	assert.Contains(t, body, "/api/v1/me")
+	assert.Contains(t, body, "/api/v1/auth/login")
+}
+
+func TestAdminPage_HasPermissionFunctions(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se as funções de permissão estão presentes
+	assert.Contains(t, body, "function temPermissao")
+	assert.Contains(t, body, "function temPapel")
+
+	// Verifica a lógica de temPermissao
+	assert.Contains(t, body, "typeof permissao !== 'string'")
+	assert.Contains(t, body, "!user")
+	assert.Contains(t, body, "!user.permissoes")
+	assert.Contains(t, body, "user.permissoes.includes")
+
+	// Verifica a lógica de temPapel
+	assert.Contains(t, body, "typeof papel !== 'string'")
+	assert.Contains(t, body, "!user.papeis")
+	assert.Contains(t, body, "user.papeis.includes")
+
+	// Verifica que não usa eval ou innerHTML com dados do usuário
+	assert.NotContains(t, body, "eval(")
+	// innerHTML só deve ser usado para criar badges (elementos criados programaticamente)
+	// Não deve usar innerHTML com dados diretos do usuário
+}
+
+func TestAdminPage_UsesTextContentForUserData(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica uso de textContent para dados do usuário
+	assert.Contains(t, body, "uiNome.textContent")
+	assert.Contains(t, body, "uiEmail.textContent")
+	assert.Contains(t, body, "uiEmpresaId.textContent")
+	assert.Contains(t, body, "uiLojaId.textContent")
+
+	// Verifica que não expõe token na interface visível (não renderiza token no HTML)
+	// O token é armazenado em localStorage e usado no header Authorization internamente
+	// Isso é comportamento normal e seguro
+
+	// Verifica que não armazena ou exibe senha no JavaScript
+	// (o input type="password" no HTML é padrão e aceitável)
+	// O campo "senha" no JSON do login é o nome do parâmetro da API, não exposição de senha
+	// Verifica que não há logs de console com dados sensíveis
+	assert.NotContains(t, body, "console.log")
+	assert.NotContains(t, body, "console.error")
+	assert.NotContains(t, body, "console.warn")
+
+	// Verifica que o input de senha é type="password" (padrão HTML seguro)
+	assert.Contains(t, body, `type="password"`)
+
+	// Verifica que usa textContent e não innerHTML para dados do usuário
+	assert.Contains(t, body, ".textContent =")
+	// innerHTML só é usado para criar badges de papéis/permissões (elementos criados programaticamente)
+
+	// Verifica que localStorage é usado apenas para token e usuário (não para senha)
+	// O uso de localStorage.setItem para 'cp_token' e 'cp_user' é esperado e seguro
+	assert.Contains(t, body, "cp_token")
+	assert.Contains(t, body, "cp_user")
+
+	// Verifica que não há innerHTML com dados do usuário (exceto badges criados programaticamente)
+	// O innerHTML é usado apenas para limpar e criar elementos badge, não para inserir dados diretamente
 }

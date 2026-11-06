@@ -39,7 +39,7 @@
 
         .container {
             width: 100%;
-            max-width: 480px;
+            max-width: 720px;
         }
 
         .card {
@@ -277,6 +277,53 @@
         .btn.loading .loading {
             display: inline-block;
         }
+
+        /* Seções administrativas */
+        .admin-sections {
+            display: none;
+            flex-direction: column;
+            gap: 16px;
+            margin-top: 24px;
+        }
+
+        .admin-sections.visible {
+            display: flex;
+        }
+
+        .admin-section {
+            background: var(--input-bg);
+            border: 1px solid var(--input-border);
+            border-radius: 8px;
+            padding: 20px;
+        }
+
+        .admin-section h3 {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-color);
+            margin-bottom: 8px;
+        }
+
+        .admin-section p {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+
+        .no-permissions {
+            text-align: center;
+            padding: 32px;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+
+        .no-permissions.visible {
+            display: block;
+        }
+
+        .no-permissions.hidden {
+            display: none;
+        }
     </style>
 </head>
 <body>
@@ -330,6 +377,44 @@
                 <div class="divider"></div>
                 <button type="button" class="btn btn-danger" id="btnLogout">Sair</button>
             </div>
+
+            <!-- Admin Sections (shown after login with permissions) -->
+            <div id="adminSections" class="admin-sections">
+                <!-- Empresas -->
+                <section id="sectionEmpresas" class="admin-section" style="display: none;">
+                    <h3>Empresas</h3>
+                    <p>Esta seção será implementada em etapa futura.</p>
+                </section>
+
+                <!-- Lojas -->
+                <section id="sectionLojas" class="admin-section" style="display: none;">
+                    <h3>Lojas</h3>
+                    <p>Esta seção será implementada em etapa futura.</p>
+                </section>
+
+                <!-- Usuários -->
+                <section id="sectionUsuarios" class="admin-section" style="display: none;">
+                    <h3>Usuários</h3>
+                    <p>Esta seção será implementada em etapa futura.</p>
+                </section>
+
+                <!-- Praças -->
+                <section id="sectionPracas" class="admin-section" style="display: none;">
+                    <h3>Praças</h3>
+                    <p>Esta seção será implementada em etapa futura.</p>
+                </section>
+
+                <!-- Tickets -->
+                <section id="sectionTickets" class="admin-section" style="display: none;">
+                    <h3>Tickets</h3>
+                    <p>Esta seção será implementada em etapa futura.</p>
+                </section>
+            </div>
+
+            <!-- Mensagem quando não há permissões -->
+            <div id="noPermissions" class="no-permissions hidden">
+                Você não possui permissões administrativas disponíveis.
+            </div>
         </div>
     </div>
 
@@ -360,6 +445,64 @@
 
         function setStoredUser(user) {
             localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(user));
+        }
+
+        // ============================
+        // Funções de Permissão
+        // ============================
+
+        /**
+         * Verifica se o usuário atual possui uma permissão específica.
+         * @param {string} permissao - Nome da permissão a verificar (ex: "empresa.gerenciar")
+         * @returns {boolean} - true se o usuário tem a permissão, false caso contrário
+         */
+        function temPermissao(permissao) {
+            // Deve receber uma string
+            if (typeof permissao !== 'string' || permissao.trim() === '') {
+                return false;
+            }
+
+            const user = getStoredUser();
+
+            // Retorna false quando não houver usuário
+            if (!user) {
+                return false;
+            }
+
+            // Retorna false quando não houver lista de permissões
+            if (!user.permissoes || !Array.isArray(user.permissoes)) {
+                return false;
+            }
+
+            // Compara apenas com permissões presentes no objeto do usuário
+            return user.permissoes.includes(permissao);
+        }
+
+        /**
+         * Verifica se o usuário atual possui um papel específico.
+         * @param {string} papel - Nome do papel a verificar (ex: "admin")
+         * @returns {boolean} - true se o usuário tem o papel, false caso contrário
+         */
+        function temPapel(papel) {
+            // Deve receber uma string
+            if (typeof papel !== 'string' || papel.trim() === '') {
+                return false;
+            }
+
+            const user = getStoredUser();
+
+            // Retorna false quando não houver usuário
+            if (!user) {
+                return false;
+            }
+
+            // Retorna false quando não houver lista de papéis
+            if (!user.papeis || !Array.isArray(user.papeis)) {
+                return false;
+            }
+
+            // Compara apenas com papéis presentes no objeto do usuário
+            return user.papeis.includes(papel);
         }
 
         // Toast notifications
@@ -393,6 +536,15 @@
         const uiLojaId = document.getElementById('uiLojaId');
         const uiPapeis = document.getElementById('uiPapeis');
         const uiPermissoes = document.getElementById('uiPermissoes');
+
+        // Admin sections elements
+        const adminSections = document.getElementById('adminSections');
+        const sectionEmpresas = document.getElementById('sectionEmpresas');
+        const sectionLojas = document.getElementById('sectionLojas');
+        const sectionUsuarios = document.getElementById('sectionUsuarios');
+        const sectionPracas = document.getElementById('sectionPracas');
+        const sectionTickets = document.getElementById('sectionTickets');
+        const noPermissions = document.getElementById('noPermissions');
 
         // ============================
         // API Fetch Wrapper
@@ -480,6 +632,8 @@
         function showLoginForm() {
             loginForm.classList.remove('hidden');
             userInfo.classList.remove('visible');
+            adminSections.classList.remove('visible');
+            noPermissions.classList.add('hidden');
             emailInput.focus();
         }
 
@@ -493,7 +647,7 @@
             uiLojaId.textContent = user.loja_id || '—';
 
             // Papéis
-            uiPapeis.innerHTML = '';
+            uiPapeis.textContent = '';
             if (user.papeis && user.papeis.length > 0) {
                 user.papeis.forEach(p => {
                     const badge = document.createElement('span');
@@ -506,7 +660,7 @@
             }
 
             // Permissões
-            uiPermissoes.innerHTML = '';
+            uiPermissoes.textContent = '';
             if (user.permissoes && user.permissoes.length > 0) {
                 user.permissoes.forEach(p => {
                     const badge = document.createElement('span');
@@ -516,6 +670,59 @@
                 });
             } else {
                 uiPermissoes.textContent = '—';
+            }
+
+            // Atualiza visibilidade das seções administrativas
+            updateAdminSectionsVisibility(user);
+        }
+
+        function updateAdminSectionsVisibility(user) {
+            // Esconde todas as seções primeiro
+            sectionEmpresas.style.display = 'none';
+            sectionLojas.style.display = 'none';
+            sectionUsuarios.style.display = 'none';
+            sectionPracas.style.display = 'none';
+            sectionTickets.style.display = 'none';
+
+            let hasAnyPermission = false;
+
+            // Seção Empresas: visível apenas com empresa.gerenciar
+            if (temPermissao('empresa.gerenciar')) {
+                sectionEmpresas.style.display = 'block';
+                hasAnyPermission = true;
+            }
+
+            // Seção Lojas: visível apenas com loja.gerenciar
+            if (temPermissao('loja.gerenciar')) {
+                sectionLojas.style.display = 'block';
+                hasAnyPermission = true;
+            }
+
+            // Seção Usuários: visível apenas com usuario.gerenciar
+            if (temPermissao('usuario.gerenciar')) {
+                sectionUsuarios.style.display = 'block';
+                hasAnyPermission = true;
+            }
+
+            // Seção Praças: visível apenas com praca.gerenciar
+            if (temPermissao('praca.gerenciar')) {
+                sectionPracas.style.display = 'block';
+                hasAnyPermission = true;
+            }
+
+            // Seção Tickets: visível apenas com ticket.gerenciar
+            if (temPermissao('ticket.gerenciar')) {
+                sectionTickets.style.display = 'block';
+                hasAnyPermission = true;
+            }
+
+            // Mostra/esconde container de seções e mensagem de sem permissões
+            if (hasAnyPermission) {
+                adminSections.classList.add('visible');
+                noPermissions.classList.add('hidden');
+            } else {
+                adminSections.classList.remove('visible');
+                noPermissions.classList.remove('hidden');
             }
         }
 

@@ -318,6 +318,65 @@
             cursor: not-allowed;
         }
 
+        /* Foco visível para navegação por teclado */
+        .admin-tab:focus-visible,
+        button:focus-visible,
+        select:focus-visible,
+        .modal-close:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        /* Cards padronizados para listagens */
+        .item-card {
+            padding: 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            margin-bottom: 8px;
+            background: var(--card-bg);
+        }
+
+        .item-title {
+            font-weight: 600;
+            font-size: 1rem;
+            color: var(--text-color);
+            margin-bottom: 4px;
+        }
+
+        .item-subtitle {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+        }
+
+        .item-meta {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-family: 'Courier New', monospace;
+            margin-bottom: 4px;
+        }
+
+        .item-status {
+            display: inline-block;
+            padding: 2px 8px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            border-radius: 12px;
+            text-transform: uppercase;
+        }
+
+        .item-status-active {
+            background: rgba(0, 255, 136, 0.15);
+            color: var(--primary);
+            border: 1px solid rgba(0, 255, 136, 0.3);
+        }
+
+        .item-status-inactive {
+            background: rgba(255, 68, 68, 0.15);
+            color: var(--danger);
+            border: 1px solid rgba(255, 68, 68, 0.3);
+        }
+
         /* Seções administrativas */
         .admin-sections {
             display: none;
@@ -658,10 +717,10 @@
             </div>
 
             <!-- Admin Sections (shown after login with permissions) -->
-            <div id="adminSections" class="admin-sections">
+            <div id="adminSections" class="admin-sections" role="main">
                 <!-- Navegação por abas -->
-                <div id="adminTabs" class="admin-tabs" style="display: none;">
-                    <button type="button" class="admin-tab" id="tabEmpresas" data-section="sectionEmpresas">Empresas</button>
+                <div id="adminTabs" class="admin-tabs" role="navigation" aria-label="Navegação administrativa" style="display: none;">
+                    <button type="button" class="admin-tab" id="tabEmpresas" data-section="sectionEmpresas" aria-current="page">Empresas</button>
                     <button type="button" class="admin-tab" id="tabLojas" data-section="sectionLojas">Lojas</button>
                     <button type="button" class="admin-tab" id="tabUsuarios" data-section="sectionUsuarios">Usuários</button>
                     <button type="button" class="admin-tab" id="tabPracas" data-section="sectionPracas">Praças</button>
@@ -671,33 +730,33 @@
                 <!-- Empresas -->
                 <section id="sectionEmpresas" class="admin-section" style="display: none;">
                     <h3>Empresas</h3>
-                    <div id="empresasLoading" class="empresas-loading" style="display: none;">
+                    <div id="empresasLoading" class="empresas-loading" style="display: none;" aria-busy="true">
                         <span class="loading"></span> Carregando empresas...
                     </div>
-                    <div id="empresasError" class="empresas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
-                    <div id="empresasEmpty" class="empresas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma empresa encontrada.</div>
+                    <div id="empresasError" class="empresas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;" aria-live="polite"></div>
+                    <div id="empresasEmpty" class="empresas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;" aria-live="polite">Nenhuma empresa encontrada.</div>
                     <div id="empresasList" class="empresas-list" style="display: none;"></div>
                 </section>
 
                 <!-- Lojas -->
                 <section id="sectionLojas" class="admin-section" style="display: none;">
                     <h3>Lojas</h3>
-                    <div id="lojasLoading" class="lojas-loading" style="display: none;">
+                    <div id="lojasLoading" class="lojas-loading" style="display: none;" aria-busy="true">
                         <span class="loading"></span> Carregando lojas...
                     </div>
-                    <div id="lojasError" class="lojas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
-                    <div id="lojasEmpty" class="lojas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma loja encontrada.</div>
+                    <div id="lojasError" class="lojas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;" aria-live="polite"></div>
+                    <div id="lojasEmpty" class="lojas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;" aria-live="polite">Nenhuma loja encontrada.</div>
                     <div id="lojasList" class="lojas-list" style="display: none;"></div>
                 </section>
 
                 <!-- Usuários -->
                 <section id="sectionUsuarios" class="admin-section" style="display: none;">
                     <h3>Usuários</h3>
-                    <div id="usuariosLoading" class="usuarios-loading" style="display: none;">
+                    <div id="usuariosLoading" class="usuarios-loading" style="display: none;" aria-busy="true">
                         <span class="loading"></span> Carregando usuários...
                     </div>
-                    <div id="usuariosError" class="usuarios-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
-                    <div id="usuariosEmpty" class="usuarios-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhum usuário encontrado.</div>
+                    <div id="usuariosError" class="usuarios-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;" aria-live="polite"></div>
+                    <div id="usuariosEmpty" class="usuarios-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;" aria-live="polite">Nenhum usuário encontrado.</div>
                     <div id="usuariosList" class="usuarios-list" style="display: none;"></div>
                 </section>
 
@@ -711,11 +770,11 @@
                         </select>
                     </div>
                     <div id="pracasNoLojas" class="pracas-no-lojas" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma loja disponível para listar praças.</div>
-                    <div id="pracasLoading" class="pracas-loading" style="display: none;">
+                    <div id="pracasLoading" class="pracas-loading" style="display: none;" aria-busy="true">
                         <span class="loading"></span> Carregando praças...
                     </div>
-                    <div id="pracasError" class="pracas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
-                    <div id="pracasEmpty" class="pracas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma praça encontrada.</div>
+                    <div id="pracasError" class="pracas-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;" aria-live="polite"></div>
+                    <div id="pracasEmpty" class="pracas-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;" aria-live="polite">Nenhuma praça encontrada.</div>
                     <div id="pracasList" class="pracas-list" style="display: none;"></div>
                 </section>
 
@@ -729,11 +788,11 @@
                         </select>
                     </div>
                     <div id="ticketsNoLojas" class="tickets-no-lojas" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma loja disponível para listar tickets.</div>
-                    <div id="ticketsLoading" class="tickets-loading" style="display: none;">
+                    <div id="ticketsLoading" class="tickets-loading" style="display: none;" aria-busy="true">
                         <span class="loading"></span> Carregando tickets...
                     </div>
-                    <div id="ticketsError" class="tickets-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
-                    <div id="ticketsEmpty" class="tickets-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhum ticket encontrado.</div>
+                    <div id="ticketsError" class="tickets-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;" aria-live="polite"></div>
+                    <div id="ticketsEmpty" class="tickets-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;" aria-live="polite">Nenhum ticket encontrado.</div>
                     <div id="ticketsTableContainer" style="display: none;">
                         <table class="tickets-table">
                             <thead>
@@ -1292,12 +1351,12 @@
 
                 empresas.forEach(empresa => {
                     const card = document.createElement('div');
-                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+                    card.className = 'item-card';
 
                     // Nome
                     if (empresa.nome) {
                         const nomeEl = document.createElement('div');
-                        nomeEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        nomeEl.className = 'item-title';
                         nomeEl.textContent = empresa.nome;
                         card.appendChild(nomeEl);
                     }
@@ -1305,7 +1364,7 @@
                     // ID (identificador público)
                     if (empresa.id) {
                         const idEl = document.createElement('div');
-                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.className = 'item-meta';
                         idEl.textContent = 'ID: ' + empresa.id;
                         card.appendChild(idEl);
                     }
@@ -1313,18 +1372,8 @@
                     // Status (apenas se o backend retornar)
                     if (typeof empresa.ativo === 'boolean') {
                         const statusEl = document.createElement('span');
-                        statusEl.style.cssText = 'display: inline-block; padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 12px;';
-                        if (empresa.ativo) {
-                            statusEl.style.background = 'rgba(0, 255, 136, 0.15)';
-                            statusEl.style.color = 'var(--primary)';
-                            statusEl.style.border = '1px solid rgba(0, 255, 136, 0.3)';
-                            statusEl.textContent = 'Ativo';
-                        } else {
-                            statusEl.style.background = 'rgba(255, 68, 68, 0.15)';
-                            statusEl.style.color = 'var(--danger)';
-                            statusEl.style.border = '1px solid rgba(255, 68, 68, 0.3)';
-                            statusEl.textContent = 'Inativo';
-                        }
+                        statusEl.className = 'item-status ' + (empresa.ativo ? 'item-status-active' : 'item-status-inactive');
+                        statusEl.textContent = empresa.ativo ? 'Ativo' : 'Inativo';
                         card.appendChild(statusEl);
                     }
 
@@ -1363,12 +1412,12 @@
 
                 lojas.forEach(loja => {
                     const card = document.createElement('div');
-                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+                    card.className = 'item-card';
 
                     // Nome
                     if (loja.nome) {
                         const nomeEl = document.createElement('div');
-                        nomeEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        nomeEl.className = 'item-title';
                         nomeEl.textContent = loja.nome;
                         card.appendChild(nomeEl);
                     }
@@ -1376,7 +1425,7 @@
                     // Código
                     if (loja.codigo) {
                         const codigoEl = document.createElement('div');
-                        codigoEl.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;';
+                        codigoEl.className = 'item-subtitle';
                         codigoEl.textContent = 'Código: ' + loja.codigo;
                         card.appendChild(codigoEl);
                     }
@@ -1384,7 +1433,7 @@
                     // ID (identificador público)
                     if (loja.id) {
                         const idEl = document.createElement('div');
-                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.className = 'item-meta';
                         idEl.textContent = 'ID: ' + loja.id;
                         card.appendChild(idEl);
                     }
@@ -1392,18 +1441,8 @@
                     // Status (apenas se o backend retornar)
                     if (typeof loja.ativo === 'boolean') {
                         const statusEl = document.createElement('span');
-                        statusEl.style.cssText = 'display: inline-block; padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 12px;';
-                        if (loja.ativo) {
-                            statusEl.style.background = 'rgba(0, 255, 136, 0.15)';
-                            statusEl.style.color = 'var(--primary)';
-                            statusEl.style.border = '1px solid rgba(0, 255, 136, 0.3)';
-                            statusEl.textContent = 'Ativo';
-                        } else {
-                            statusEl.style.background = 'rgba(255, 68, 68, 0.15)';
-                            statusEl.style.color = 'var(--danger)';
-                            statusEl.style.border = '1px solid rgba(255, 68, 68, 0.3)';
-                            statusEl.textContent = 'Inativo';
-                        }
+                        statusEl.className = 'item-status ' + (loja.ativo ? 'item-status-active' : 'item-status-inactive');
+                        statusEl.textContent = loja.ativo ? 'Ativo' : 'Inativo';
                         card.appendChild(statusEl);
                     }
 
@@ -1454,12 +1493,12 @@
 
                 usuarios.forEach(usuario => {
                     const card = document.createElement('div');
-                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+                    card.className = 'item-card';
 
                     // Nome
                     if (usuario.nome) {
                         const nomeEl = document.createElement('div');
-                        nomeEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        nomeEl.className = 'item-title';
                         nomeEl.textContent = usuario.nome;
                         card.appendChild(nomeEl);
                     }
@@ -1467,7 +1506,7 @@
                     // Email
                     if (usuario.email) {
                         const emailEl = document.createElement('div');
-                        emailEl.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;';
+                        emailEl.className = 'item-subtitle';
                         emailEl.textContent = usuario.email;
                         card.appendChild(emailEl);
                     }
@@ -1475,7 +1514,7 @@
                     // ID (identificador público)
                     if (usuario.id) {
                         const idEl = document.createElement('div');
-                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.className = 'item-meta';
                         idEl.textContent = 'ID: ' + usuario.id;
                         card.appendChild(idEl);
                     }
@@ -1483,18 +1522,8 @@
                     // Status (apenas se o backend retornar)
                     if (typeof usuario.ativo === 'boolean') {
                         const statusEl = document.createElement('span');
-                        statusEl.style.cssText = 'display: inline-block; padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 12px;';
-                        if (usuario.ativo) {
-                            statusEl.style.background = 'rgba(0, 255, 136, 0.15)';
-                            statusEl.style.color = 'var(--primary)';
-                            statusEl.style.border = '1px solid rgba(0, 255, 136, 0.3)';
-                            statusEl.textContent = 'Ativo';
-                        } else {
-                            statusEl.style.background = 'rgba(255, 68, 68, 0.15)';
-                            statusEl.style.color = 'var(--danger)';
-                            statusEl.style.border = '1px solid rgba(255, 68, 68, 0.3)';
-                            statusEl.textContent = 'Inativo';
-                        }
+                        statusEl.className = 'item-status ' + (usuario.ativo ? 'item-status-active' : 'item-status-inactive');
+                        statusEl.textContent = usuario.ativo ? 'Ativo' : 'Inativo';
                         card.appendChild(statusEl);
                     }
 
@@ -1582,12 +1611,12 @@
 
                 pracas.forEach(praca => {
                     const card = document.createElement('div');
-                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+                    card.className = 'item-card';
 
                     // Nome
                     if (praca.nome) {
                         const nomeEl = document.createElement('div');
-                        nomeEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        nomeEl.className = 'item-title';
                         nomeEl.textContent = praca.nome;
                         card.appendChild(nomeEl);
                     }
@@ -1595,7 +1624,7 @@
                     // ID (identificador público)
                     if (praca.id) {
                         const idEl = document.createElement('div');
-                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.className = 'item-meta';
                         idEl.textContent = 'ID: ' + praca.id;
                         card.appendChild(idEl);
                     }
@@ -1603,18 +1632,8 @@
                     // Status (apenas se o backend retornar)
                     if (typeof praca.ativa === 'boolean') {
                         const statusEl = document.createElement('span');
-                        statusEl.style.cssText = 'display: inline-block; padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 12px;';
-                        if (praca.ativa) {
-                            statusEl.style.background = 'rgba(0, 255, 136, 0.15)';
-                            statusEl.style.color = 'var(--primary)';
-                            statusEl.style.border = '1px solid rgba(0, 255, 136, 0.3)';
-                            statusEl.textContent = 'Ativa';
-                        } else {
-                            statusEl.style.background = 'rgba(255, 68, 68, 0.15)';
-                            statusEl.style.color = 'var(--danger)';
-                            statusEl.style.border = '1px solid rgba(255, 68, 68, 0.3)';
-                            statusEl.textContent = 'Inativa';
-                        }
+                        statusEl.className = 'item-status ' + (praca.ativa ? 'item-status-active' : 'item-status-inactive');
+                        statusEl.textContent = praca.ativa ? 'Ativa' : 'Inativa';
                         card.appendChild(statusEl);
                     }
 
@@ -2011,12 +2030,11 @@
         });
     </script>
 
-    <!-- Modal de detalhes do ticket -->
-    <div id="ticketModalOverlay" class="modal-overlay">
+    <div id="ticketModalOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modalTicketTitle">
         <div class="modal">
             <div class="modal-header">
                 <div class="modal-title" id="modalTicketTitle">Detalhes do Ticket</div>
-                <button type="button" class="modal-close" id="btnModalClose">&times;</button>
+                <button type="button" class="modal-close" id="btnModalClose" aria-label="Fechar modal">&times;</button>
             </div>
             <div class="modal-body">
                 <div id="modalLoading" class="modal-loading">

@@ -324,6 +324,81 @@
         .no-permissions.hidden {
             display: none;
         }
+        /* Tickets table */
+        .tickets-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+        }
+        .tickets-table th {
+            text-align: left;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .tickets-table td {
+            font-size: 0.9rem;
+            color: var(--text-color);
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .tickets-table tr:last-child td {
+            border-bottom: none;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            border-radius: 12px;
+            text-transform: uppercase;
+        }
+        .status-ABERTO { background: rgba(0, 204, 255, 0.15); color: #00ccff; border: 1px solid rgba(0, 204, 255, 0.3); }
+        .status-CHAMADO { background: rgba(255, 170, 0, 0.15); color: #ffaa00; border: 1px solid rgba(255, 170, 0, 0.3); }
+        .status-RETIRADO { background: rgba(0, 255, 136, 0.15); color: #00ff88; border: 1px solid rgba(0, 255, 136, 0.3); }
+        .status-FINALIZADO { background: rgba(100, 100, 100, 0.15); color: #aaa; border: 1px solid rgba(100, 100, 100, 0.3); }
+        .status-CANCELADO { background: rgba(255, 68, 68, 0.15); color: #ff4444; border: 1px solid rgba(255, 68, 68, 0.3); }
+
+        /* Pagination */
+        .tickets-pagination {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 12px;
+            padding: 8px 10px;
+            background: var(--input-bg);
+            border: 1px solid var(--input-border);
+            border-radius: 8px;
+            font-size: 0.85rem;
+            color: var(--text-color);
+        }
+        .tickets-pagination .page-info {
+            color: var(--text-muted);
+        }
+        .tickets-pagination .btn-group {
+            display: flex;
+            gap: 6px;
+        }
+        .tickets-pagination button {
+            padding: 6px 12px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border: 1px solid var(--input-border);
+            background: var(--input-bg);
+            color: var(--text-color);
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .tickets-pagination button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .tickets-pagination button:not(:disabled):hover {
+            border-color: var(--primary);
+        }
+
     </style>
 </head>
 <body>
@@ -446,7 +521,27 @@
                     </div>
                     <div id="ticketsError" class="tickets-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
                     <div id="ticketsEmpty" class="tickets-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhum ticket encontrado.</div>
-                    <div id="ticketsList" class="tickets-list" style="display: none;"></div>
+                    <div id="ticketsTableContainer" style="display: none;">
+                        <table class="tickets-table">
+                            <thead>
+                                <tr>
+                                    <th>Senha</th>
+                                    <th>Status</th>
+                                    <th>Data</th>
+                                    <th>Criado em</th>
+                                    <th>Praças</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ticketsTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div id="ticketsPagination" class="tickets-pagination" style="display: none;">
+                        <div class="page-info" id="ticketsPageInfo">Página 1 de 1</div>
+                        <div class="btn-group">
+                            <button type="button" id="ticketsBtnAnterior" disabled>Anterior</button>
+                            <button type="button" id="ticketsBtnProxima">Próxima</button>
+                        </div>
+                    </div>
                 </section>
             </div>
 
@@ -620,6 +715,12 @@
         const ticketsError = document.getElementById('ticketsError');
         const ticketsEmpty = document.getElementById('ticketsEmpty');
         const ticketsList = document.getElementById('ticketsList');
+        const ticketsTableContainer = document.getElementById('ticketsTableContainer');
+        const ticketsTableBody = document.getElementById('ticketsTableBody');
+        const ticketsPagination = document.getElementById('ticketsPagination');
+        const ticketsPageInfo = document.getElementById('ticketsPageInfo');
+        const ticketsBtnAnterior = document.getElementById('ticketsBtnAnterior');
+        const ticketsBtnProxima = document.getElementById('ticketsBtnProxima');
 
         // ============================
         // API Fetch Wrapper
@@ -1257,9 +1358,16 @@
         // ============================
         let ticketsLojasCache = []; // Cache das lojas carregadas
 
+        // Estado de paginação de tickets
+        let ticketsOffset = 0;
+        const ticketsLimit = 50;
+
         function populateTicketsLojaSelect(lojas) {
             ticketsLojasCache = lojas || [];
             ticketsLojaSelect.innerHTML = ''; // Limpa options
+
+            // Reset paginação
+            ticketsOffset = 0;
 
             if (ticketsLojasCache.length === 0) {
                 ticketsLojaSelectContainer.style.display = 'none';
@@ -1267,6 +1375,8 @@
                 ticketsList.style.display = 'none';
                 ticketsEmpty.style.display = 'none';
                 ticketsError.style.display = 'none';
+                ticketsTableContainer.style.display = 'none';
+                ticketsPagination.style.display = 'none';
                 return;
             }
 
@@ -1299,7 +1409,8 @@
 
         async function loadTickets(lojaId) {
             if (!lojaId) {
-                ticketsList.style.display = 'none';
+                ticketsTableContainer.style.display = 'none';
+                ticketsPagination.style.display = 'none';
                 ticketsEmpty.style.display = 'none';
                 ticketsError.style.display = 'none';
                 return;
@@ -1309,69 +1420,73 @@
             ticketsLoading.style.display = 'block';
             ticketsError.style.display = 'none';
             ticketsEmpty.style.display = 'none';
-            ticketsList.style.display = 'none';
-            ticketsList.textContent = '';
+            ticketsTableContainer.style.display = 'none';
+            ticketsPagination.style.display = 'none';
+            ticketsTableBody.textContent = '';
 
             try {
-                const data = await apiFetch('/api/v1/lojas/' + encodeURIComponent(lojaId) + '/tickets');
+                const url = '/api/v1/lojas/' + encodeURIComponent(lojaId) + '/tickets?limit=' + ticketsLimit + '&offset=' + ticketsOffset;
+                const data = await apiFetch(url);
 
                 ticketsLoading.style.display = 'none';
 
                 const tickets = data && data.tickets ? data.tickets : [];
+                const total = data && typeof data.total === 'number' ? data.total : tickets.length;
+                const limit = data && typeof data.limit === 'number' ? data.limit : ticketsLimit;
+                const offset = data && typeof data.offset === 'number' ? data.offset : ticketsOffset;
 
                 if (!tickets || tickets.length === 0) {
                     ticketsEmpty.style.display = 'block';
                     return;
                 }
 
+                // Renderiza tabela usando apenas createElement e textContent
                 tickets.forEach(ticket => {
-                    const card = document.createElement('div');
-                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+                    const tr = document.createElement('tr');
 
-                    // Número da senha
-                    if (ticket.numero_senha) {
-                        const senhaEl = document.createElement('div');
-                        senhaEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
-                        senhaEl.textContent = 'Senha: ' + ticket.numero_senha;
-                        card.appendChild(senhaEl);
-                    }
+                    // Senha
+                    const tdSenha = document.createElement('td');
+                    tdSenha.textContent = ticket.numero_senha || '—';
+                    tr.appendChild(tdSenha);
 
-                    // Status
-                    if (ticket.status) {
-                        const statusEl = document.createElement('div');
-                        statusEl.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;';
-                        statusEl.textContent = 'Status: ' + ticket.status;
-                        card.appendChild(statusEl);
-                    }
+                    // Status (com badge)
+                    const tdStatus = document.createElement('td');
+                    const statusBadge = document.createElement('span');
+                    statusBadge.className = 'status-badge status-' + (ticket.status || '').toUpperCase();
+                    statusBadge.textContent = ticket.status || '—';
+                    tdStatus.appendChild(statusBadge);
+                    tr.appendChild(tdStatus);
 
                     // Data de referência
-                    if (ticket.data_referencia) {
-                        const dataEl = document.createElement('div');
-                        dataEl.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;';
-                        dataEl.textContent = 'Data: ' + ticket.data_referencia;
-                        card.appendChild(dataEl);
-                    }
-
-                    // ID (identificador público)
-                    if (ticket.id) {
-                        const idEl = document.createElement('div');
-                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
-                        idEl.textContent = 'ID: ' + ticket.id;
-                        card.appendChild(idEl);
-                    }
+                    const tdData = document.createElement('td');
+                    tdData.textContent = ticket.data_referencia || '—';
+                    tr.appendChild(tdData);
 
                     // Criado em
-                    if (ticket.criado_em) {
-                        const criadoEl = document.createElement('div');
-                        criadoEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace;';
-                        criadoEl.textContent = 'Criado em: ' + ticket.criado_em;
-                        card.appendChild(criadoEl);
-                    }
+                    const tdCriado = document.createElement('td');
+                    tdCriado.textContent = ticket.criado_em || '—';
+                    tr.appendChild(tdCriado);
 
-                    ticketsList.appendChild(card);
+                    // Quantidade de pracas
+                    const tdPracas = document.createElement('td');
+                    const qtdPracas = ticket.pracas && Array.isArray(ticket.pracas) ? ticket.pracas.length : 0;
+                    tdPracas.textContent = qtdPracas;
+                    tr.appendChild(tdPracas);
+
+                    ticketsTableBody.appendChild(tr);
                 });
 
-                ticketsList.style.display = 'block';
+                // Atualiza paginação
+                const paginaAtual = Math.floor(offset / limit) + 1;
+                const totalPaginas = Math.ceil(total / limit);
+                ticketsPageInfo.textContent = 'Página ' + paginaAtual + ' de ' + Math.max(totalPaginas, 1);
+
+                // Habilita/desabilita botões
+                ticketsBtnAnterior.disabled = offset <= 0;
+                ticketsBtnProxima.disabled = offset + limit >= total;
+
+                ticketsTableContainer.style.display = 'block';
+                ticketsPagination.style.display = 'flex';
             } catch (error) {
                 ticketsLoading.style.display = 'none';
                 // Erro já tratado no apiFetch (401/403/outros)
@@ -1384,11 +1499,32 @@
         ticketsLojaSelect.addEventListener('change', (e) => {
             const lojaId = e.target.value;
             if (lojaId) {
+                ticketsOffset = 0;
                 loadTickets(lojaId);
             } else {
-                ticketsList.style.display = 'none';
+                ticketsTableContainer.style.display = 'none';
+                ticketsPagination.style.display = 'none';
                 ticketsEmpty.style.display = 'none';
                 ticketsError.style.display = 'none';
+            }
+        });
+
+        // Event listeners para paginação
+        ticketsBtnAnterior.addEventListener('click', () => {
+            if (ticketsOffset > 0) {
+                ticketsOffset = Math.max(0, ticketsOffset - ticketsLimit);
+                const lojaId = ticketsLojaSelect.value;
+                if (lojaId) {
+                    loadTickets(lojaId);
+                }
+            }
+        });
+
+        ticketsBtnProxima.addEventListener('click', () => {
+            ticketsOffset += ticketsLimit;
+            const lojaId = ticketsLojaSelect.value;
+            if (lojaId) {
+                loadTickets(lojaId);
             }
         });
 

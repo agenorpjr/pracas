@@ -434,7 +434,19 @@
                 <!-- Tickets -->
                 <section id="sectionTickets" class="admin-section" style="display: none;">
                     <h3>Tickets</h3>
-                    <p>Esta seção será implementada em etapa futura.</p>
+                    <div id="ticketsLojaSelectContainer" class="tickets-loja-select-container" style="display: none; margin-bottom: 16px;">
+                        <label for="ticketsLojaSelect" style="display: block; font-size: 0.85rem; font-weight: 500; color: var(--text-color); margin-bottom: 6px;">Selecione a loja</label>
+                        <select id="ticketsLojaSelect" style="width: 100%; padding: 10px 12px; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-color); font-size: 0.95rem;">
+                            <option value="" disabled selected>Carregando lojas...</option>
+                        </select>
+                    </div>
+                    <div id="ticketsNoLojas" class="tickets-no-lojas" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhuma loja disponível para listar tickets.</div>
+                    <div id="ticketsLoading" class="tickets-loading" style="display: none;">
+                        <span class="loading"></span> Carregando tickets...
+                    </div>
+                    <div id="ticketsError" class="tickets-error" style="display: none; color: var(--danger); padding: 12px; background: rgba(255, 68, 68, 0.1); border: 1px solid var(--danger); border-radius: 8px;"></div>
+                    <div id="ticketsEmpty" class="tickets-empty" style="display: none; color: var(--text-muted); padding: 24px; text-align: center;">Nenhum ticket encontrado.</div>
+                    <div id="ticketsList" class="tickets-list" style="display: none;"></div>
                 </section>
             </div>
 
@@ -599,6 +611,15 @@
         const pracasError = document.getElementById('pracasError');
         const pracasEmpty = document.getElementById('pracasEmpty');
         const pracasList = document.getElementById('pracasList');
+
+        // Tickets elements
+        const ticketsLojaSelectContainer = document.getElementById('ticketsLojaSelectContainer');
+        const ticketsLojaSelect = document.getElementById('ticketsLojaSelect');
+        const ticketsNoLojas = document.getElementById('ticketsNoLojas');
+        const ticketsLoading = document.getElementById('ticketsLoading');
+        const ticketsError = document.getElementById('ticketsError');
+        const ticketsEmpty = document.getElementById('ticketsEmpty');
+        const ticketsList = document.getElementById('ticketsList');
 
         // ============================
         // API Fetch Wrapper
@@ -772,10 +793,21 @@
                 populatePracasLojaSelect(pracasLojasCache);
             }
 
-            // Seção Tickets: visível apenas com ticket.gerenciar
-            if (temPermissao('ticket.gerenciar')) {
+            // Seção Tickets: visível apenas com ticket.gerenciar E loja.gerenciar
+            if (temPermissao('ticket.gerenciar') && temPermissao('loja.gerenciar')) {
                 sectionTickets.style.display = 'block';
                 hasAnyPermission = true;
+                // Usa apenas o cache populado pela seção Lojas; não chama GET /api/v1/lojas
+                if (pracasLojasCache && pracasLojasCache.length > 0) {
+                    populateTicketsLojaSelect(pracasLojasCache);
+                } else {
+                    // Cache vazio: exibe mensagem neutra, sem chamada de API
+                    ticketsLojaSelectContainer.style.display = 'none';
+                    ticketsNoLojas.style.display = 'block';
+                    ticketsList.style.display = 'none';
+                    ticketsEmpty.style.display = 'none';
+                    ticketsError.style.display = 'none';
+                }
             }
 
             // Mostra/esconde container de seções e mensagem de sem permissões
@@ -1217,6 +1249,146 @@
                 pracasList.style.display = 'none';
                 pracasEmpty.style.display = 'none';
                 pracasError.style.display = 'none';
+            }
+        });
+
+        // ============================
+        // Tickets
+        // ============================
+        let ticketsLojasCache = []; // Cache das lojas carregadas
+
+        function populateTicketsLojaSelect(lojas) {
+            ticketsLojasCache = lojas || [];
+            ticketsLojaSelect.innerHTML = ''; // Limpa options
+
+            if (ticketsLojasCache.length === 0) {
+                ticketsLojaSelectContainer.style.display = 'none';
+                ticketsNoLojas.style.display = 'block';
+                ticketsList.style.display = 'none';
+                ticketsEmpty.style.display = 'none';
+                ticketsError.style.display = 'none';
+                return;
+            }
+
+            ticketsNoLojas.style.display = 'none';
+
+            // Adiciona option placeholder
+            const placeholderOption = document.createElement('option');
+            placeholderOption.value = '';
+            placeholderOption.disabled = true;
+            placeholderOption.selected = true;
+            placeholderOption.textContent = 'Selecione uma loja...';
+            ticketsLojaSelect.appendChild(placeholderOption);
+
+            // Adiciona cada loja como option
+            ticketsLojasCache.forEach(loja => {
+                const option = document.createElement('option');
+                option.value = loja.id;
+                option.textContent = loja.nome + (loja.codigo ? ' (' + loja.codigo + ')' : '');
+                ticketsLojaSelect.appendChild(option);
+            });
+
+            ticketsLojaSelectContainer.style.display = 'block';
+
+            // Se houver apenas uma loja, seleciona automaticamente
+            if (ticketsLojasCache.length === 1) {
+                ticketsLojaSelect.value = ticketsLojasCache[0].id;
+                loadTickets(ticketsLojasCache[0].id);
+            }
+        }
+
+        async function loadTickets(lojaId) {
+            if (!lojaId) {
+                ticketsList.style.display = 'none';
+                ticketsEmpty.style.display = 'none';
+                ticketsError.style.display = 'none';
+                return;
+            }
+
+            // Mostra loading, esconde outros estados
+            ticketsLoading.style.display = 'block';
+            ticketsError.style.display = 'none';
+            ticketsEmpty.style.display = 'none';
+            ticketsList.style.display = 'none';
+            ticketsList.textContent = '';
+
+            try {
+                const data = await apiFetch('/api/v1/lojas/' + encodeURIComponent(lojaId) + '/tickets');
+
+                ticketsLoading.style.display = 'none';
+
+                const tickets = data && data.tickets ? data.tickets : [];
+
+                if (!tickets || tickets.length === 0) {
+                    ticketsEmpty.style.display = 'block';
+                    return;
+                }
+
+                tickets.forEach(ticket => {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; background: var(--card-bg);';
+
+                    // Número da senha
+                    if (ticket.numero_senha) {
+                        const senhaEl = document.createElement('div');
+                        senhaEl.style.cssText = 'font-weight: 600; font-size: 1rem; color: var(--text-color); margin-bottom: 4px;';
+                        senhaEl.textContent = 'Senha: ' + ticket.numero_senha;
+                        card.appendChild(senhaEl);
+                    }
+
+                    // Status
+                    if (ticket.status) {
+                        const statusEl = document.createElement('div');
+                        statusEl.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;';
+                        statusEl.textContent = 'Status: ' + ticket.status;
+                        card.appendChild(statusEl);
+                    }
+
+                    // Data de referência
+                    if (ticket.data_referencia) {
+                        const dataEl = document.createElement('div');
+                        dataEl.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;';
+                        dataEl.textContent = 'Data: ' + ticket.data_referencia;
+                        card.appendChild(dataEl);
+                    }
+
+                    // ID (identificador público)
+                    if (ticket.id) {
+                        const idEl = document.createElement('div');
+                        idEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 4px;';
+                        idEl.textContent = 'ID: ' + ticket.id;
+                        card.appendChild(idEl);
+                    }
+
+                    // Criado em
+                    if (ticket.criado_em) {
+                        const criadoEl = document.createElement('div');
+                        criadoEl.style.cssText = 'font-size: 0.8rem; color: var(--text-muted); font-family: monospace;';
+                        criadoEl.textContent = 'Criado em: ' + ticket.criado_em;
+                        card.appendChild(criadoEl);
+                    }
+
+                    ticketsList.appendChild(card);
+                });
+
+                ticketsList.style.display = 'block';
+            } catch (error) {
+                ticketsLoading.style.display = 'none';
+                // Erro já tratado no apiFetch (401/403/outros)
+                ticketsError.textContent = 'Falha ao carregar tickets. Tente novamente.';
+                ticketsError.style.display = 'block';
+            }
+        }
+
+        // Event listener para mudança de loja no select de tickets
+        ticketsLojaSelect.addEventListener('change', (e) => {
+            const lojaId = e.target.value;
+            if (lojaId) {
+                loadTickets(lojaId);
+            } else {
+                ticketsList.style.display = 'none';
+                ticketsEmpty.style.display = 'none';
+                ticketsError.style.display = 'none';
             }
         });
 

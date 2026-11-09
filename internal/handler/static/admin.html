@@ -662,6 +662,129 @@
             border-radius: 8px;
         }
 
+        /* Media queries para responsividade em telas pequenas */
+        @media (max-width: 640px) {
+            body {
+                padding: 10px;
+                align-items: flex-start;
+                justify-content: flex-start;
+            }
+
+            .container {
+                width: 100%;
+                max-width: 100%;
+            }
+
+            .card {
+                padding: 16px;
+            }
+
+            /* Tabela de tickets com rolagem horizontal */
+            #ticketsTableContainer {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+
+            .tickets-table {
+                min-width: 600px;
+            }
+
+            .tickets-table th,
+            .tickets-table td {
+                white-space: nowrap;
+                padding: 6px 8px;
+            }
+
+            /* Cards e seções ocupam largura disponível */
+            .admin-section {
+                padding: 16px;
+            }
+
+            .item-card {
+                padding: 10px;
+            }
+
+            /* Modal utilizável em telas pequenas */
+            .modal {
+                width: 95%;
+                max-width: 100%;
+                max-height: 95vh;
+                padding: 16px;
+                top: 10px;
+                left: 50%;
+                transform: translate(-50%, 10px);
+            }
+
+            .modal-header {
+                margin-bottom: 16px;
+                padding-bottom: 12px;
+            }
+
+            .modal-title {
+                font-size: 1.1rem;
+            }
+
+            .modal-close {
+                font-size: 1.25rem;
+            }
+
+            .modal-praca-card {
+                padding: 10px 14px;
+            }
+
+            .modal-praca-field {
+                flex-direction: column;
+                gap: 2px;
+            }
+
+            .modal-praca-field-label {
+                min-width: auto;
+            }
+
+            .tickets-pagination {
+                flex-direction: column;
+                gap: 8px;
+                align-items: stretch;
+            }
+
+            .tickets-pagination .btn-group {
+                justify-content: center;
+            }
+
+            .tickets-pagination button {
+                flex: 1;
+            }
+
+            .admin-tabs {
+                gap: 4px;
+            }
+
+            .admin-tab {
+                padding: 6px 10px;
+                font-size: 0.85rem;
+            }
+
+            .btn {
+                width: 100%;
+            }
+
+            .info-row {
+                padding: 10px;
+            }
+
+            .info-value {
+                word-break: break-word;
+            }
+
+            .modal-field-value {
+                word-break: break-word;
+            }
+
+            .modal-praca-field-value {
+                word-break: break-word;
+            }
+        }
+
     </style>
 </head>
 <body>
@@ -852,6 +975,41 @@
 
         function setStoredUser(user) {
             localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(user));
+        }
+
+        // ============================
+        // Utilitário de formatação de datas
+        // ============================
+
+        /**
+         * Formata uma string de data ISO para o formato legível dd/MM/yyyy HH:mm.
+         * Retorna "—" quando a data for inválida, vazia ou nula.
+         * Não lança exceção.
+         * @param {string|null|undefined} dataISO - String de data no formato ISO 8601
+         * @returns {string} Data formatada ou "—"
+         */
+        function formatarData(dataISO) {
+            if (!dataISO || typeof dataISO !== 'string') {
+                return '—';
+            }
+
+            try {
+                const data = new Date(dataISO);
+                if (isNaN(data.getTime())) {
+                    return '—';
+                }
+
+                return new Intl.DateTimeFormat('pt-BR', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false
+                }).format(data);
+            } catch {
+                return '—';
+            }
         }
 
         // ============================
@@ -1781,12 +1939,12 @@
 
                     // Data de referência
                     const tdData = document.createElement('td');
-                    tdData.textContent = ticket.data_referencia || '—';
+                    tdData.textContent = formatarData(ticket.data_referencia);
                     tr.appendChild(tdData);
 
                     // Criado em
                     const tdCriado = document.createElement('td');
-                    tdCriado.textContent = ticket.criado_em || '—';
+                    tdCriado.textContent = formatarData(ticket.criado_em);
                     tr.appendChild(tdCriado);
 
                     // Quantidade de pracas
@@ -1887,12 +2045,12 @@
 
                 modalFieldNumeroSenha.textContent = ticket.numero_senha || '—';
                 modalFieldStatus.textContent = ticket.status || '—';
-                modalFieldDataReferencia.textContent = ticket.data_referencia || '—';
-                modalFieldCriadoEm.textContent = ticket.criado_em || '—';
-                modalFieldAtualizadoEm.textContent = ticket.atualizado_em || '—';
+                modalFieldDataReferencia.textContent = formatarData(ticket.data_referencia);
+                modalFieldCriadoEm.textContent = formatarData(ticket.criado_em);
+                modalFieldAtualizadoEm.textContent = formatarData(ticket.atualizado_em);
 
                 if (ticket.finalizado_em) {
-                    modalFieldFinalizadoEm.textContent = ticket.finalizado_em;
+                    modalFieldFinalizadoEm.textContent = formatarData(ticket.finalizado_em);
                     modalFieldFinalizadoEmContainer.style.display = 'block';
                 } else {
                     modalFieldFinalizadoEmContainer.style.display = 'none';
@@ -1946,12 +2104,12 @@
 
                         addField('Nome da praça', praca.praca_nome);
                         addField('Status', praca.status);
-                        addField('Hora pronto', praca.pronto_em);
-                        addField('Hora chamado', praca.chamado_em);
-                        addField('Hora rechamado', praca.rechamado_em);
-                        addField('Hora retirado', praca.retirado_em);
-                        addField('Criado em', praca.criado_em);
-                        addField('Atualizado em', praca.atualizado_em);
+                        addField('Hora pronto', formatarData(praca.pronto_em));
+                        addField('Hora chamado', formatarData(praca.chamado_em));
+                        addField('Hora rechamado', formatarData(praca.rechamado_em));
+                        addField('Hora retirado', formatarData(praca.retirado_em));
+                        addField('Criado em', formatarData(praca.criado_em));
+                        addField('Atualizado em', formatarData(praca.atualizado_em));
 
                         card.appendChild(fields);
                         modalPracasList.appendChild(card);

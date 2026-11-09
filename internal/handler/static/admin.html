@@ -278,12 +278,52 @@
             display: inline-block;
         }
 
+        /* Navegação por abas */
+        .admin-tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 8px;
+            flex-wrap: wrap;
+        }
+
+        .admin-tab {
+            padding: 8px 16px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            border: 1px solid var(--input-border);
+            background: var(--input-bg);
+            color: var(--text-muted);
+            border-radius: 6px 6px 0 0;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-bottom: -1px;
+        }
+
+        .admin-tab:hover {
+            color: var(--text-color);
+            border-color: var(--primary);
+        }
+
+        .admin-tab.active {
+            background: var(--card-bg);
+            color: var(--text-color);
+            border-color: var(--primary);
+            border-bottom: 1px solid var(--card-bg);
+        }
+
+        .admin-tab:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
         /* Seções administrativas */
         .admin-sections {
             display: none;
             flex-direction: column;
             gap: 16px;
-            margin-top: 24px;
+            margin-top: 0;
         }
 
         .admin-sections.visible {
@@ -619,6 +659,15 @@
 
             <!-- Admin Sections (shown after login with permissions) -->
             <div id="adminSections" class="admin-sections">
+                <!-- Navegação por abas -->
+                <div id="adminTabs" class="admin-tabs" style="display: none;">
+                    <button type="button" class="admin-tab" id="tabEmpresas" data-section="sectionEmpresas">Empresas</button>
+                    <button type="button" class="admin-tab" id="tabLojas" data-section="sectionLojas">Lojas</button>
+                    <button type="button" class="admin-tab" id="tabUsuarios" data-section="sectionUsuarios">Usuários</button>
+                    <button type="button" class="admin-tab" id="tabPracas" data-section="sectionPracas">Praças</button>
+                    <button type="button" class="admin-tab" id="tabTickets" data-section="sectionTickets">Tickets</button>
+                </div>
+
                 <!-- Empresas -->
                 <section id="sectionEmpresas" class="admin-section" style="display: none;">
                     <h3>Empresas</h3>
@@ -838,6 +887,12 @@
 
         // Admin sections elements
         const adminSections = document.getElementById('adminSections');
+        const adminTabs = document.getElementById('adminTabs');
+        const tabEmpresas = document.getElementById('tabEmpresas');
+        const tabLojas = document.getElementById('tabLojas');
+        const tabUsuarios = document.getElementById('tabUsuarios');
+        const tabPracas = document.getElementById('tabPracas');
+        const tabTickets = document.getElementById('tabTickets');
         const sectionEmpresas = document.getElementById('sectionEmpresas');
         const sectionLojas = document.getElementById('sectionLojas');
         const sectionUsuarios = document.getElementById('sectionUsuarios');
@@ -953,6 +1008,12 @@
                     throw new Error(message);
                 }
 
+                // 404 - Não encontrado
+                if (response.status === 404) {
+                    showToast('Não encontrado ou sem acesso.', 'error');
+                    throw new Error('Not Found');
+                }
+
                 // Outros erros HTTP
                 if (!response.ok) {
                     let message = `Erro ${response.status}`;
@@ -974,7 +1035,7 @@
                 return await response.text();
             } catch (error) {
                 // Erro de rede ou erro já tratado acima
-                if (error.message !== 'Unauthorized' && !error.message.startsWith('Acesso negado') && !error.message.startsWith('Erro ')) {
+                if (error.message !== 'Unauthorized' && !error.message.startsWith('Acesso negado') && !error.message.startsWith('Erro ') && error.message !== 'Not Found') {
                     showToast('Erro de conexão. Verifique se a API está disponível.', 'error');
                 }
                 throw error;
@@ -1039,12 +1100,27 @@
             sectionPracas.style.display = 'none';
             sectionTickets.style.display = 'none';
 
+            // Esconde todas as abas primeiro
+            tabEmpresas.style.display = 'none';
+            tabLojas.style.display = 'none';
+            tabUsuarios.style.display = 'none';
+            tabPracas.style.display = 'none';
+            tabTickets.style.display = 'none';
+            tabEmpresas.classList.remove('active');
+            tabLojas.classList.remove('active');
+            tabUsuarios.classList.remove('active');
+            tabPracas.classList.remove('active');
+            tabTickets.classList.remove('active');
+
             let hasAnyPermission = false;
+            let firstVisibleTab = null;
 
             // Seção Empresas: visível apenas com empresa.gerenciar
             if (temPermissao('empresa.gerenciar')) {
                 sectionEmpresas.style.display = 'block';
+                tabEmpresas.style.display = 'inline-block';
                 hasAnyPermission = true;
+                if (!firstVisibleTab) firstVisibleTab = tabEmpresas;
                 // Carrega empresas ao mostrar a seção
                 loadEmpresas();
             }
@@ -1052,7 +1128,9 @@
             // Seção Lojas: visível apenas com loja.gerenciar
             if (temPermissao('loja.gerenciar')) {
                 sectionLojas.style.display = 'block';
+                tabLojas.style.display = 'inline-block';
                 hasAnyPermission = true;
+                if (!firstVisibleTab) firstVisibleTab = tabLojas;
                 // Carrega lojas ao mostrar a seção
                 loadLojas();
             }
@@ -1060,7 +1138,9 @@
             // Seção Usuários: visível apenas com usuario.gerenciar
             if (temPermissao('usuario.gerenciar')) {
                 sectionUsuarios.style.display = 'block';
+                tabUsuarios.style.display = 'inline-block';
                 hasAnyPermission = true;
+                if (!firstVisibleTab) firstVisibleTab = tabUsuarios;
                 // Carrega usuários ao mostrar a seção
                 loadUsuarios();
             }
@@ -1068,7 +1148,9 @@
             // Seção Praças: visível apenas com praca.gerenciar E loja.gerenciar
             if (temPermissao('praca.gerenciar') && temPermissao('loja.gerenciar')) {
                 sectionPracas.style.display = 'block';
+                tabPracas.style.display = 'inline-block';
                 hasAnyPermission = true;
+                if (!firstVisibleTab) firstVisibleTab = tabPracas;
                 // Popula select de lojas usando apenas o cache (dados já carregados pela seção Lojas)
                 populatePracasLojaSelect(pracasLojasCache);
             }
@@ -1076,7 +1158,9 @@
             // Seção Tickets: visível apenas com ticket.gerenciar E loja.gerenciar
             if (temPermissao('ticket.gerenciar') && temPermissao('loja.gerenciar')) {
                 sectionTickets.style.display = 'block';
+                tabTickets.style.display = 'inline-block';
                 hasAnyPermission = true;
+                if (!firstVisibleTab) firstVisibleTab = tabTickets;
                 // Usa apenas o cache populado pela seção Lojas; não chama GET /api/v1/lojas
                 if (pracasLojasCache && pracasLojasCache.length > 0) {
                     populateTicketsLojaSelect(pracasLojasCache);
@@ -1090,6 +1174,17 @@
                 }
             }
 
+            // Mostra/esconde container de abas
+            if (hasAnyPermission) {
+                adminTabs.style.display = 'flex';
+                // Ativa a primeira aba visível por padrão
+                if (firstVisibleTab) {
+                    firstVisibleTab.classList.add('active');
+                }
+            } else {
+                adminTabs.style.display = 'none';
+            }
+
             // Mostra/esconde container de seções e mensagem de sem permissões
             if (hasAnyPermission) {
                 adminSections.classList.add('visible');
@@ -1098,6 +1193,21 @@
                 adminSections.classList.remove('visible');
                 noPermissions.classList.remove('hidden');
             }
+        }
+
+        // Função para trocar de aba
+        function switchTab(tabElement, sectionId) {
+            // Remove active de todas as abas
+            [tabEmpresas, tabLojas, tabUsuarios, tabPracas, tabTickets].forEach(t => {
+                t.classList.remove('active');
+            });
+            // Esconde todas as seções
+            [sectionEmpresas, sectionLojas, sectionUsuarios, sectionPracas, sectionTickets].forEach(s => {
+                s.style.display = 'none';
+            });
+            // Ativa a aba clicada e mostra a seção correspondente
+            tabElement.classList.add('active');
+            document.getElementById(sectionId).style.display = 'block';
         }
 
         function setLoading(button, loading) {
@@ -1541,6 +1651,9 @@
         let ticketsOffset = 0;
         const ticketsLimit = 50;
 
+        // Flag para impedir requisições concorrentes de tickets
+        let ticketsLoadingRequest = false;
+
         function populateTicketsLojaSelect(lojas) {
             ticketsLojasCache = lojas || [];
             ticketsLojaSelect.innerHTML = ''; // Limpa options
@@ -1594,6 +1707,17 @@
                 ticketsError.style.display = 'none';
                 return;
             }
+
+            // Impede requisições concorrentes
+            if (ticketsLoadingRequest) {
+                return;
+            }
+            ticketsLoadingRequest = true;
+
+            // Desabilita controles durante carregamento
+            ticketsBtnAnterior.disabled = true;
+            ticketsBtnProxima.disabled = true;
+            ticketsLojaSelect.disabled = true;
 
             // Mostra loading, esconde outros estados
             ticketsLoading.style.display = 'block';
@@ -1683,6 +1807,12 @@
                 // Erro já tratado no apiFetch (401/403/outros)
                 ticketsError.textContent = 'Falha ao carregar tickets. Tente novamente.';
                 ticketsError.style.display = 'block';
+            } finally {
+                // Reabilita controles após conclusão, sucesso ou erro
+                ticketsLoadingRequest = false;
+                ticketsBtnAnterior.disabled = ticketsOffset <= 0;
+                ticketsBtnProxima.disabled = false;
+                ticketsLojaSelect.disabled = false;
             }
         }
 
@@ -1859,6 +1989,13 @@
         });
 
         btnLogout.addEventListener('click', doLogout);
+
+        // Event listeners para navegação por abas
+        tabEmpresas.addEventListener('click', () => switchTab(tabEmpresas, 'sectionEmpresas'));
+        tabLojas.addEventListener('click', () => switchTab(tabLojas, 'sectionLojas'));
+        tabUsuarios.addEventListener('click', () => switchTab(tabUsuarios, 'sectionUsuarios'));
+        tabPracas.addEventListener('click', () => switchTab(tabPracas, 'sectionPracas'));
+        tabTickets.addEventListener('click', () => switchTab(tabTickets, 'sectionTickets'));
 
         // ============================
         // Inicialização

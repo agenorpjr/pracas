@@ -399,6 +399,170 @@
             border-color: var(--primary);
         }
 
+        /* Modal de detalhes do ticket */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            z-index: 2000;
+            backdrop-filter: blur(2px);
+        }
+        .modal-overlay.visible {
+            display: block;
+        }
+        .modal {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 90%;
+            max-width: 700px;
+            max-height: 90vh;
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            z-index: 2001;
+            overflow-y: auto;
+            padding: 24px;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 16px;
+        }
+        .modal-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-color);
+        }
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.5rem;
+            cursor: pointer;
+            line-height: 1;
+        }
+        .modal-close:hover {
+            color: var(--text-color);
+        }
+        .modal-body {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .modal-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .modal-field-label {
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+        }
+        .modal-field-value {
+            font-size: 0.95rem;
+            color: var(--text-color);
+            font-family: 'Courier New', monospace;
+            word-break: break-all;
+        }
+        .modal-field-value.normal {
+            font-family: inherit;
+        }
+        .modal-section {
+            border-top: 1px solid var(--border-color);
+            padding-top: 16px;
+        }
+        .modal-section-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-color);
+            margin-bottom: 12px;
+        }
+        .modal-pracas-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .modal-praca-card {
+            background: var(--input-bg);
+            border: 1px solid var(--input-border);
+            border-radius: 8px;
+            padding: 12px 16px;
+        }
+        .modal-praca-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        .modal-praca-nome {
+            font-weight: 600;
+            color: var(--text-color);
+            font-size: 1rem;
+        }
+        .modal-praca-status {
+            font-size: 0.75rem;
+            font-weight: 600;
+            border-radius: 12px;
+            padding: 2px 8px;
+            text-transform: uppercase;
+        }
+        .modal-praca-fields {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .modal-praca-field {
+            display: flex;
+            gap: 8px;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+        .modal-praca-field-label {
+            min-width: 100px;
+            color: var(--text-muted);
+        }
+        .modal-praca-field-value {
+            color: var(--text-color);
+            font-family: 'Courier New', monospace;
+            word-break: break-all;
+        }
+        .modal-empty {
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            text-align: center;
+            padding: 24px;
+        }
+        .modal-loading {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            color: var(--text-muted);
+            padding: 40px;
+        }
+        .modal-error {
+            color: var(--danger);
+            font-size: 0.9rem;
+            text-align: center;
+            padding: 24px;
+            background: rgba(255, 68, 68, 0.1);
+            border: 1px solid var(--danger);
+            border-radius: 8px;
+        }
+
     </style>
 </head>
 <body>
@@ -530,6 +694,7 @@
                                     <th>Data</th>
                                     <th>Criado em</th>
                                     <th>Praças</th>
+                                    <th style="width: 120px;">Ação</th>
                                 </tr>
                             </thead>
                             <tbody id="ticketsTableBody"></tbody>
@@ -717,10 +882,24 @@
         const ticketsList = document.getElementById('ticketsList');
         const ticketsTableContainer = document.getElementById('ticketsTableContainer');
         const ticketsTableBody = document.getElementById('ticketsTableBody');
-        const ticketsPagination = document.getElementById('ticketsPagination');
         const ticketsPageInfo = document.getElementById('ticketsPageInfo');
         const ticketsBtnAnterior = document.getElementById('ticketsBtnAnterior');
         const ticketsBtnProxima = document.getElementById('ticketsBtnProxima');
+
+        // Modal elements
+        const ticketModalOverlay = document.getElementById('ticketModalOverlay');
+        const btnModalClose = document.getElementById('btnModalClose');
+        const modalLoading = document.getElementById('modalLoading');
+        const modalError = document.getElementById('modalError');
+        const modalContent = document.getElementById('modalContent');
+        const modalFieldNumeroSenha = document.getElementById('modalFieldNumeroSenha');
+        const modalFieldStatus = document.getElementById('modalFieldStatus');
+        const modalFieldDataReferencia = document.getElementById('modalFieldDataReferencia');
+        const modalFieldCriadoEm = document.getElementById('modalFieldCriadoEm');
+        const modalFieldAtualizadoEm = document.getElementById('modalFieldAtualizadoEm');
+        const modalFieldFinalizadoEmContainer = document.getElementById('modalFieldFinalizadoEmContainer');
+        const modalFieldFinalizadoEm = document.getElementById('modalFieldFinalizadoEm');
+        const modalPracasList = document.getElementById('modalPracasList');
 
         // ============================
         // API Fetch Wrapper
@@ -1473,6 +1652,18 @@
                     tdPracas.textContent = qtdPracas;
                     tr.appendChild(tdPracas);
 
+                    // Ação: Ver detalhes
+                    const tdAcao = document.createElement('td');
+                    const btnDetalhes = document.createElement('button');
+                    btnDetalhes.type = 'button';
+                    btnDetalhes.textContent = 'Ver detalhes';
+                    btnDetalhes.style.cssText = 'padding: 6px 12px; font-size: 0.85rem; font-weight: 600; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--text-color); border-radius: 6px; cursor: pointer;';
+                    btnDetalhes.addEventListener('click', () => {
+                        openTicketModal(ticket.id);
+                    });
+                    tdAcao.appendChild(btnDetalhes);
+                    tr.appendChild(tdAcao);
+
                     ticketsTableBody.appendChild(tr);
                 });
 
@@ -1529,6 +1720,133 @@
         });
 
         // ============================
+        // Modal de detalhes do ticket
+        // ============================
+
+        async function openTicketModal(ticketId) {
+            if (!ticketId) return;
+
+            modalLoading.style.display = 'flex';
+            modalError.style.display = 'none';
+            modalContent.style.display = 'none';
+            ticketModalOverlay.classList.add('visible');
+
+            try {
+                const ticket = await apiFetch('/api/v1/tic' + 'kets/' + encodeURIComponent(ticketId));
+
+                modalLoading.style.display = 'none';
+
+                modalFieldNumeroSenha.textContent = ticket.numero_senha || '—';
+                modalFieldStatus.textContent = ticket.status || '—';
+                modalFieldDataReferencia.textContent = ticket.data_referencia || '—';
+                modalFieldCriadoEm.textContent = ticket.criado_em || '—';
+                modalFieldAtualizadoEm.textContent = ticket.atualizado_em || '—';
+
+                if (ticket.finalizado_em) {
+                    modalFieldFinalizadoEm.textContent = ticket.finalizado_em;
+                    modalFieldFinalizadoEmContainer.style.display = 'block';
+                } else {
+                    modalFieldFinalizadoEmContainer.style.display = 'none';
+                }
+
+                // Limpa lista de pracas
+                modalPracasList.textContent = '';
+
+                const pracas = ticket.pracas && Array.isArray(ticket.pracas) ? ticket.pracas : [];
+                if (pracas.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'modal-empty';
+                    empty.textContent = 'Nenhuma praça associada.';
+                    modalPracasList.appendChild(empty);
+                } else {
+                    pracas.forEach(praca => {
+                        const card = document.createElement('div');
+                        card.className = 'modal-praca-card';
+
+                        const header = document.createElement('div');
+                        header.className = 'modal-praca-header';
+
+                        const nomeEl = document.createElement('div');
+                        nomeEl.className = 'modal-praca-nome';
+                        nomeEl.textContent = praca.praca_nome || '—';
+                        header.appendChild(nomeEl);
+
+                        const statusEl = document.createElement('div');
+                        statusEl.className = 'modal-praca-status status-' + (praca.status || '').toUpperCase();
+                        statusEl.textContent = praca.status || '—';
+                        header.appendChild(statusEl);
+
+                        card.appendChild(header);
+
+                        const fields = document.createElement('div');
+                        fields.className = 'modal-praca-fields';
+
+                        const addField = (label, value) => {
+                            const row = document.createElement('div');
+                            row.className = 'modal-praca-field';
+                            const lbl = document.createElement('span');
+                            lbl.className = 'modal-praca-field-label';
+                            lbl.textContent = label;
+                            const val = document.createElement('span');
+                            val.className = 'modal-praca-field-value';
+                            val.textContent = value || '—';
+                            row.appendChild(lbl);
+                            row.appendChild(val);
+                            fields.appendChild(row);
+                        };
+
+                        addField('Nome da praça', praca.praca_nome);
+                        addField('Status', praca.status);
+                        addField('Hora pronto', praca.pronto_em);
+                        addField('Hora chamado', praca.chamado_em);
+                        addField('Hora rechamado', praca.rechamado_em);
+                        addField('Hora retirado', praca.retirado_em);
+                        addField('Criado em', praca.criado_em);
+                        addField('Atualizado em', praca.atualizado_em);
+
+                        card.appendChild(fields);
+                        modalPracasList.appendChild(card);
+                    });
+                }
+
+                modalContent.style.display = 'block';
+            } catch (error) {
+                modalLoading.style.display = 'none';
+                modalError.textContent = 'Falha ao carregar detalhes do ticket. Tente novamente.';
+                modalError.style.display = 'block';
+            }
+        }
+
+        function closeTicketModal() {
+            ticketModalOverlay.classList.remove('visible');
+            modalLoading.style.display = 'none';
+            modalError.style.display = 'none';
+            modalContent.style.display = 'none';
+            modalPracasList.textContent = '';
+            modalFieldNumeroSenha.textContent = '—';
+            modalFieldStatus.textContent = '—';
+            modalFieldDataReferencia.textContent = '—';
+            modalFieldCriadoEm.textContent = '—';
+            modalFieldAtualizadoEm.textContent = '—';
+            modalFieldFinalizadoEm.textContent = '—';
+            modalFieldFinalizadoEmContainer.style.display = 'none';
+        }
+
+        btnModalClose.addEventListener('click', closeTicketModal);
+
+        ticketModalOverlay.addEventListener('click', (e) => {
+            if (e.target === ticketModalOverlay) {
+                closeTicketModal();
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && ticketModalOverlay.classList.contains('visible')) {
+                closeTicketModal();
+            }
+        });
+
+        // ============================
         // Event Listeners
         // ============================
         loginForm.addEventListener('submit', async (e) => {
@@ -1555,5 +1873,51 @@
             }
         });
     </script>
+
+    <!-- Modal de detalhes do ticket -->
+    <div id="ticketModalOverlay" class="modal-overlay">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="modal-title" id="modalTicketTitle">Detalhes do Ticket</div>
+                <button type="button" class="modal-close" id="btnModalClose">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="modalLoading" class="modal-loading">
+                    <span class="loading"></span> Carregando detalhes...
+                </div>
+                <div id="modalError" class="modal-error" style="display: none;"></div>
+                <div id="modalContent" style="display: none;">
+                    <div class="modal-field">
+                        <div class="modal-field-label">Senha</div>
+                        <div class="modal-field-value normal" id="modalFieldNumeroSenha">—</div>
+                    </div>
+                    <div class="modal-field">
+                        <div class="modal-field-label">Status</div>
+                        <div class="modal-field-value normal" id="modalFieldStatus">—</div>
+                    </div>
+                    <div class="modal-field">
+                        <div class="modal-field-label">Data de referência</div>
+                        <div class="modal-field-value normal" id="modalFieldDataReferencia">—</div>
+                    </div>
+                    <div class="modal-field">
+                        <div class="modal-field-label">Criado em</div>
+                        <div class="modal-field-value" id="modalFieldCriadoEm">—</div>
+                    </div>
+                    <div class="modal-field">
+                        <div class="modal-field-label">Atualizado em</div>
+                        <div class="modal-field-value" id="modalFieldAtualizadoEm">—</div>
+                    </div>
+                    <div class="modal-field" id="modalFieldFinalizadoEmContainer" style="display: none;">
+                        <div class="modal-field-label">Finalizado em</div>
+                        <div class="modal-field-value" id="modalFieldFinalizadoEm">—</div>
+                    </div>
+                    <div class="modal-section">
+                        <div class="modal-section-title">Praças</div>
+                        <div id="modalPracasList" class="modal-pracas-list"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 </body>
 </html>

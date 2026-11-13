@@ -335,7 +335,7 @@ func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getTicketResponse(w http.ResponseWriter, r *http.Request, ticketID uuid.UUID, empresaID uuid.UUID) {
 	row, err := h.querier.GetTicketWithPracas(r.Context(), ticketID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Ticket not found", http.StatusNotFound)
 			return
 		}
@@ -649,18 +649,27 @@ func (h *Handler) TicketRetirar(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Emit TICKET_FINALIZADO event
+		// Emit TICKET_FINALIZADO event with the praca just retired
+		var chamadoEm *time.Time
+		var rechamadoEm *time.Time
+		if tp.ChamadoEm.Valid {
+			chamadoEm = &tp.ChamadoEm.Time
+		}
+		if tp.RechamadoEm.Valid {
+			rechamadoEm = &tp.RechamadoEm.Time
+		}
+
 		h.eventHub.PublishEvent(
 			ticket.LojaID,
 			ticketID,
-			uuid.Nil, // no ticket_praca_id for ticket finalizado
-			uuid.Nil, // no praca_id for ticket finalizado
-			"",
+			tp.ID,
+			tp.PracaID,
+			praca.Nome,
 			ticket.NumeroSenha,
 			"FINALIZADO",
 			events.EventTicketFinalizado,
-			nil,
-			nil,
+			chamadoEm,
+			rechamadoEm,
 		)
 	}
 

@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+
 	"chamada-pracas/internal/auth"
 	"chamada-pracas/internal/events"
 	"chamada-pracas/internal/querier"
@@ -8,10 +10,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// dbPinger is the minimal interface needed for health checks.
+type dbPinger interface {
+	Ping(ctx context.Context) error
+}
+
 type Handler struct {
 	querier    querier.Querier
 	jwtManager *auth.JWTManager
 	db         *pgxpool.Pool
+	dbPinger   dbPinger
 	eventHub   *events.EventHub
 	sseHub     *events.SSEHub
 	authSvc    *auth.AuthorizationService
@@ -20,7 +28,7 @@ type Handler struct {
 func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool) *Handler {
 	eventHub := events.NewEventHub()
 	sseHub := events.NewSSEHub(eventHub)
-	return &Handler{
+	h := &Handler{
 		querier:    q,
 		jwtManager: jwtManager,
 		db:         db,
@@ -28,6 +36,8 @@ func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool
 		sseHub:     sseHub,
 		authSvc:    auth.NewAuthorizationService(q),
 	}
+	h.dbPinger = h.db
+	return h
 }
 
 // GetEventHub retorna o hub de eventos

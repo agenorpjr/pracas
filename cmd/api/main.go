@@ -48,7 +48,15 @@ func main() {
 	q := querier.New(database.Pool)
 
 	// Initialize JWT manager
-	jwtManager := auth.NewJWTManager("chamada-pracas-secret-key-change-in-production", 24*time.Hour)
+	if cfg.JWTSecret == "" && !cfg.IsDevelopment() {
+		log.Fatal().Msg("JWT_SECRET is required in production")
+	}
+	jwtSecret := cfg.JWTSecret
+	if jwtSecret == "" {
+		jwtSecret = "chamada-pracas-dev-secret-change-in-production"
+		log.Warn().Msg("Using default JWT secret for development only")
+	}
+	jwtManager := auth.NewJWTManager(jwtSecret, 24*time.Hour)
 
 	// Initialize handler
 	h := handler.NewHandler(q, jwtManager, database.Pool)
@@ -59,9 +67,12 @@ func main() {
 	// Middleware
 	r.Use(middleware.Recovery)
 	r.Use(middleware.Logging)
+	r.Use(middleware.PayloadLimit(middleware.MaxPayloadSize))
+	r.Use(middleware.CORS(middleware.NewCORSConfig(cfg.CORSAllowedOrigins, cfg.IsDevelopment())))
+	r.Use(middleware.SecurityHeaders(!cfg.IsDevelopment()))
 
 	// Health check endpoint
-	r.Get("/health", handler.Health)
+	r.Get("/health", h.Health)
 
 	// Public routes
 	r.Post("/api/v1/auth/login", h.Login)

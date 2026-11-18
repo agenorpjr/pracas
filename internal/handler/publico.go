@@ -208,6 +208,10 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case event := <-client.Channel:
+			// Canal fechado por Unsubscribe: encerra o stream em vez de girar.
+			if event == nil {
+				return
+			}
 			client.LastEvent = time.Now()
 			eventData, err := events.EventToSSE(event)
 			if err != nil {
@@ -218,8 +222,15 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 
 		case <-heartbeatTicker.C:
+			// Heartbeat também conta como atividade: sem isso, painéis ociosos
+			// seriam removidos pelo cleanupRoutine após 2 minutos.
+			client.LastEvent = time.Now()
 			w.Write([]byte(events.HeartbeatEvent()))
 			flusher.Flush()
+
+		case <-client.Done:
+			// Cliente removido pelo cleanupRoutine.
+			return
 
 		case <-clientGone:
 			return

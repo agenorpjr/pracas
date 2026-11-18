@@ -536,6 +536,7 @@
             lojaId: null,
             lojaNome: '',
             pracas: new Map(), // pracaId -> { info, tickets: Map<ticketPracaId, ticket> }
+            cancelledTickets: new Set(), // ticketIds cancelados nesta sessão
             eventSource: null,
             isFullscreen: false
         };
@@ -649,6 +650,8 @@
             const card = document.createElement('div');
             card.className = 'ticket-card';
             card.dataset.ticketPracaId = ticket.ticket_praca_id || ticket.ticketPracaID;
+            // Necessário para remover todos os cards de um ticket cancelado.
+            card.dataset.ticketId = ticket.ticket_id || ticket.ticketID || '';
             card.style.setProperty('--praca-color', pracaColor);
 
             const isNew = ticket.isNew || false;
@@ -715,6 +718,34 @@
             setTimeout(() => {
                 card.classList.remove('new', 'recalled');
             }, 2000);
+        }
+
+        // Remove todos os cards de um ticket em todas as praças.
+        // Idempotente: repetir o evento não altera contadores nem o DOM.
+        function removeTicketEverywhere(ticketId) {
+            if (!ticketId) return;
+
+            for (const [pracaId, praca] of state.pracas) {
+                for (const [ticketPracaId, ticket] of Array.from(praca.tickets.entries())) {
+                    if (ticket.ticket_id === ticketId) {
+                        removeTicketFromPraca(pracaId, ticketPracaId);
+                    }
+                }
+            }
+
+            // Remoção direta no DOM para cards cujo estado já não exista.
+            document.querySelectorAll(`[data-ticket-id="${ticketId}"]`).forEach(card => {
+                card.classList.add('removing');
+                setTimeout(() => card.remove(), 500);
+            });
+        }
+
+        // Cancelamento de ticket: remove de todas as praças e memoriza o id
+        // para descartar PRACA_CHAMADA/RECHAMADA atrasados.
+        function cancelTicketEverywhere(ticketId) {
+            if (!ticketId) return;
+            state.cancelledTickets.add(ticketId);
+            removeTicketEverywhere(ticketId);
         }
 
         // Remover ticket da praça
@@ -822,6 +853,46 @@
             }
         }
 
+        // Reconcilia o estado local com o snapshot autoritativo do servidor.
+        // Fecha a janela entre o fetch REST e a assinatura do stream e também
+        // corrige o painel após reconexão automática do EventSource.
+        function applyInitialState(data) {
+            if (!data || !Array.isArray(data.pracas)) return;
+
+            const snapshot = new Map(); // pracaId -> Set(ticketPracaId)
+            for (const praca of data.pracas) {
+                const ids = new Set();
+                for (const ticket of (praca.tickets || [])) {
+                    ids.add(ticket.ticket_praca_id || ticket.ticketPracaID);
+                }
+                snapshot.set(praca.id, ids);
+            }
+
+            // Remove o que não está mais no snapshot.
+            for (const [pracaId, praca] of state.pracas) {
+                const ids = snapshot.get(pracaId) || new Set();
+                for (const ticketPracaId of Array.from(praca.tickets.keys())) {
+                    if (!ids.has(ticketPracaId)) {
+                        removeTicketFromPraca(pracaId, ticketPracaId);
+                    }
+                }
+            }
+
+            // Adiciona/atualiza o que está no snapshot.
+            for (const praca of data.pracas) {
+                if (!state.pracas.has(praca.id)) {
+                    state.pracas.set(praca.id, { info: praca, tickets: new Map() });
+                    createPracaColumn(praca);
+                }
+                for (const ticket of (praca.tickets || [])) {
+                    addTicketToPraca(praca.id, ticket);
+                }
+            }
+
+            // Snapshot é autoritativo: limpa a memória de cancelados.
+            state.cancelledTickets.clear();
+        }
+
         // Conectar SSE
         function connectSSE() {
             if (!state.lojaId) return;
@@ -838,7 +909,9 @@
                 try {
                     const data = JSON.parse(event.data);
                     console.log('Estado inicial recebido via SSE');
-                    // O estado inicial já foi carregado via REST, mas podemos usar para sincronizar
+                    // Snapshot autoritativo: reconcilia o estado local e fecha a
+                    // janela entre o fetch REST e a assinatura do stream.
+                    applyInitialState(data);
                 } catch (e) {
                     console.error('Erro ao parsear estado inicial:', e);
                 }
@@ -863,6 +936,18 @@
         // Processar eventos
         function handleEvent(event) {
             console.log('Evento recebido:', event.evento, event);
+
+            // Cancelamento é por ticket: tratado antes da guarda de praca_id,
+            // pois neste contrato praca_id vem zerado.
+            if (event.evento === 'TICKET_CANCELADO') {
+                cancelTicketEverywhere(event.ticket_id);
+                return;
+            }
+
+            // Evento atrasado de ticket já cancelado: descartar.
+            if (event.ticket_id && state.cancelledTickets.has(event.ticket_id)) {
+                return;
+            }
 
             const pracaId = event.praca_id;
             if (!pracaId || pracaId === '00000000-0000-0000-0000-000000000000') {
@@ -897,8 +982,9 @@
                     break;
 
                 case 'TICKET_FINALIZADO':
-                    // Ticket finalizado - remover de todas as praças se necessário
-                    // Como o ticket já foi retirado de todas as praças, não precisa fazer nada
+                    // Ticket finalizado: as praças já foram retiradas. Remoção
+                    // defensiva por ticket_id caso alguma tenha sobrado.
+                    removeTicketEverywhere(event.ticket_id);
                     break;
             }
         }

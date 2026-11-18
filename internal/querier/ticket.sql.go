@@ -13,6 +13,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const cancelTicket = `-- name: CancelTicket :one
+UPDATE tickets
+SET status = 'CANCELADO', atualizado_em = NOW()
+WHERE id = $1 AND status = 'ABERTO'
+RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+`
+
+// Transição terminal guardada: só cancela ticket ABERTO.
+func (q *Queries) CancelTicket(ctx context.Context, id uuid.UUID) (Ticket, error) {
+	row := q.db.QueryRow(ctx, cancelTicket, id)
+	var i Ticket
+	err := row.Scan(
+		&i.ID,
+		&i.LojaID,
+		&i.NumeroSenha,
+		&i.DataReferencia,
+		&i.Status,
+		&i.CriadoEm,
+		&i.AtualizadoEm,
+		&i.FinalizadoEm,
+	)
+	return i, err
+}
+
 const checkAllPracasRetiradas = `-- name: CheckAllPracasRetiradas :one
 SELECT COUNT(*) = 0 as all_retiradas
 FROM ticket_pracas
@@ -96,6 +120,30 @@ func (q *Queries) CreateTicketPraca(ctx context.Context, arg CreateTicketPracaPa
 	return i, err
 }
 
+const finalizeTicket = `-- name: FinalizeTicket :one
+UPDATE tickets
+SET status = 'FINALIZADO', atualizado_em = NOW(), finalizado_em = NOW()
+WHERE id = $1 AND status = 'ABERTO'
+RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+`
+
+// Transição terminal guardada: só finaliza ticket ABERTO.
+func (q *Queries) FinalizeTicket(ctx context.Context, id uuid.UUID) (Ticket, error) {
+	row := q.db.QueryRow(ctx, finalizeTicket, id)
+	var i Ticket
+	err := row.Scan(
+		&i.ID,
+		&i.LojaID,
+		&i.NumeroSenha,
+		&i.DataReferencia,
+		&i.Status,
+		&i.CriadoEm,
+		&i.AtualizadoEm,
+		&i.FinalizadoEm,
+	)
+	return i, err
+}
+
 const getChamadosByPraca = `-- name: GetChamadosByPraca :many
 SELECT
     tp.id, tp.ticket_id, tp.praca_id, tp.status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em, tp.atualizado_em,
@@ -104,6 +152,7 @@ FROM ticket_pracas tp
 JOIN tickets t ON t.id = tp.ticket_id
 WHERE tp.praca_id = $1
   AND tp.status = 'CHAMADO'
+  AND t.status = 'ABERTO'
 ORDER BY tp.chamado_em ASC
 `
 
@@ -121,6 +170,8 @@ type GetChamadosByPracaRow struct {
 	NumeroSenha  string             `json:"numero_senha"`
 }
 
+// Somente tickets ABERTO aparecem no painel público. Tickets CANCELADO ou
+// FINALIZADO nunca são exibidos, mesmo que alguma praça ainda esteja CHAMADO.
 func (q *Queries) GetChamadosByPraca(ctx context.Context, pracaID uuid.UUID) ([]GetChamadosByPracaRow, error) {
 	rows, err := q.db.Query(ctx, getChamadosByPraca, pracaID)
 	if err != nil {
@@ -228,6 +279,31 @@ WHERE id = $1
 
 func (q *Queries) GetTicket(ctx context.Context, id uuid.UUID) (Ticket, error) {
 	row := q.db.QueryRow(ctx, getTicket, id)
+	var i Ticket
+	err := row.Scan(
+		&i.ID,
+		&i.LojaID,
+		&i.NumeroSenha,
+		&i.DataReferencia,
+		&i.Status,
+		&i.CriadoEm,
+		&i.AtualizadoEm,
+		&i.FinalizadoEm,
+	)
+	return i, err
+}
+
+const getTicketForUpdate = `-- name: GetTicketForUpdate :one
+SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+FROM tickets
+WHERE id = $1
+FOR UPDATE
+`
+
+// Adquire o lock da linha do ticket. Deve ser a primeira operação de qualquer
+// transição de estado, antes de qualquer alteração em ticket_pracas.
+func (q *Queries) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (Ticket, error) {
+	row := q.db.QueryRow(ctx, getTicketForUpdate, id)
 	var i Ticket
 	err := row.Scan(
 		&i.ID,
@@ -571,34 +647,6 @@ func (q *Queries) UpdateTicketPracaRetirar(ctx context.Context, arg UpdateTicket
 		&i.RetiradoEm,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
-	)
-	return i, err
-}
-
-const updateTicketStatus = `-- name: UpdateTicketStatus :one
-UPDATE tickets
-SET status = $2, atualizado_em = NOW(), finalizado_em = CASE WHEN $2 = 'FINALIZADO' THEN NOW() ELSE finalizado_em END
-WHERE id = $1
-RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
-`
-
-type UpdateTicketStatusParams struct {
-	ID     uuid.UUID `json:"id"`
-	Status string    `json:"status"`
-}
-
-func (q *Queries) UpdateTicketStatus(ctx context.Context, arg UpdateTicketStatusParams) (Ticket, error) {
-	row := q.db.QueryRow(ctx, updateTicketStatus, arg.ID, arg.Status)
-	var i Ticket
-	err := row.Scan(
-		&i.ID,
-		&i.LojaID,
-		&i.NumeroSenha,
-		&i.DataReferencia,
-		&i.Status,
-		&i.CriadoEm,
-		&i.AtualizadoEm,
-		&i.FinalizadoEm,
 	)
 	return i, err
 }

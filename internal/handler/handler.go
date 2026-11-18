@@ -23,6 +23,12 @@ type Handler struct {
 	eventHub   *events.EventHub
 	sseHub     *events.SSEHub
 	authSvc    *auth.AuthorizationService
+
+	// txBeginner e txQueries compõem o protocolo transacional de tickets.
+	// Ficam nil quando o handler é construído sem pool (testes unitários),
+	// caso em que o caminho transacional responde errTxUnavailable.
+	txBeginner txBeginner
+	txQueries  txQuerierFactory
 }
 
 func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool) *Handler {
@@ -37,6 +43,14 @@ func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool
 		authSvc:    auth.NewAuthorizationService(q),
 	}
 	h.dbPinger = h.db
+
+	if db != nil {
+		h.txBeginner = poolTxBeginner{pool: db}
+	}
+	if cq, ok := q.(*querier.Queries); ok {
+		h.txQueries = sqlcTxFactory{q: cq}
+	}
+
 	return h
 }
 

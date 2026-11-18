@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/crypto/bcrypt"
 
@@ -198,8 +199,16 @@ func (m *mockQuerier) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) 
 func (m *mockQuerier) ListTicketPracasByTicketIDs(ctx context.Context, ticketIDs []uuid.UUID) ([]querier.ListTicketPracasByTicketIDsRow, error) {
 	return nil, nil
 }
-func (m *mockQuerier) UpdateTicketStatus(ctx context.Context, arg querier.UpdateTicketStatusParams) (querier.Ticket, error) {
-	return querier.Ticket{}, nil
+func (m *mockQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+	return querier.Ticket{}, pgx.ErrNoRows
+}
+
+func (m *mockQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+	return querier.Ticket{}, pgx.ErrNoRows
+}
+
+func (m *mockQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+	return querier.Ticket{}, pgx.ErrNoRows
 }
 func (m *mockQuerier) CreateTicketPraca(ctx context.Context, arg querier.CreateTicketPracaParams) (querier.TicketPraca, error) {
 	return querier.TicketPraca{}, nil

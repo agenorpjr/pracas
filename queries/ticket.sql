@@ -8,6 +8,14 @@ SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado
 FROM tickets
 WHERE id = $1;
 
+-- name: GetTicketForUpdate :one
+-- Adquire o lock da linha do ticket. Deve ser a primeira operação de qualquer
+-- transição de estado, antes de qualquer alteração em ticket_pracas.
+SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+FROM tickets
+WHERE id = $1
+FOR UPDATE;
+
 -- name: GetTicketWithPracas :one
 SELECT
     t.id, t.loja_id, t.numero_senha, t.data_referencia, t.status, t.criado_em, t.atualizado_em, t.finalizado_em,
@@ -40,10 +48,18 @@ JOIN pracas p ON p.id = tp.praca_id
 WHERE tp.ticket_id = ANY(sqlc.arg(ticket_ids)::uuid[])
 ORDER BY p.ordem_exibicao, p.nome;
 
--- name: UpdateTicketStatus :one
+-- name: CancelTicket :one
+-- Transição terminal guardada: só cancela ticket ABERTO.
 UPDATE tickets
-SET status = $2, atualizado_em = NOW(), finalizado_em = CASE WHEN $2 = 'FINALIZADO' THEN NOW() ELSE finalizado_em END
-WHERE id = $1
+SET status = 'CANCELADO', atualizado_em = NOW()
+WHERE id = $1 AND status = 'ABERTO'
+RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em;
+
+-- name: FinalizeTicket :one
+-- Transição terminal guardada: só finaliza ticket ABERTO.
+UPDATE tickets
+SET status = 'FINALIZADO', atualizado_em = NOW(), finalizado_em = NOW()
+WHERE id = $1 AND status = 'ABERTO'
 RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em;
 
 -- name: CreateTicketPraca :one
@@ -104,6 +120,8 @@ WHERE loja_id = $2
   AND ativa = true;
 
 -- name: GetChamadosByPraca :many
+-- Somente tickets ABERTO aparecem no painel público. Tickets CANCELADO ou
+-- FINALIZADO nunca são exibidos, mesmo que alguma praça ainda esteja CHAMADO.
 SELECT
     tp.id, tp.ticket_id, tp.praca_id, tp.status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em, tp.atualizado_em,
     t.numero_senha
@@ -111,4 +129,5 @@ FROM ticket_pracas tp
 JOIN tickets t ON t.id = tp.ticket_id
 WHERE tp.praca_id = $1
   AND tp.status = 'CHAMADO'
+  AND t.status = 'ABERTO'
 ORDER BY tp.chamado_em ASC;

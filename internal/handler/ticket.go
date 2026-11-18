@@ -462,10 +462,10 @@ func (h *Handler) TicketPronto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify ticket belongs to user's empresa
+	// Fast-fail de UX (não é proteção): a decisão de estado é tomada sob lock.
 	ticket, err := h.querier.GetTicket(r.Context(), ticketID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Ticket not found", http.StatusNotFound)
 			return
 		}
@@ -487,32 +487,55 @@ func (h *Handler) TicketPronto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Update ticket_praca to CHAMADO (pronto + chamado imediato)
-	tp, err := h.querier.UpdateTicketPracaPronto(r.Context(), querier.UpdateTicketPracaProntoParams{
-		TicketID: ticketID,
-		PracaID:  pracaID,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) || err == pgx.ErrNoRows {
-			http.Error(w, "Ticket-praca not found or not in PENDENTE status", http.StatusConflict)
-			return
-		}
-		log.Error().Err(err).Msg("Failed to update ticket praca to chamado")
-		http.Error(w, "Failed to update ticket praca", http.StatusInternalServerError)
+	if ticket.Status != "ABERTO" {
+		http.Error(w, "Ticket is not open", http.StatusConflict)
 		return
 	}
 
-	// Emit event with timestamps from the updated ticket_praca
+	var tp querier.TicketPraca
+	var pracaNome string
+
+	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.Ticket) (querier.Ticket, error) {
+		if err := requireTicketAberto(locked); err != nil {
+			return querier.Ticket{}, err
+		}
+
+		praca, err := h.validatePracaInTicketLoja(ctx, qtx, locked, pracaID)
+		if err != nil {
+			return querier.Ticket{}, err
+		}
+
+		updated, err := qtx.UpdateTicketPracaPronto(ctx, querier.UpdateTicketPracaProntoParams{
+			TicketID: ticketID,
+			PracaID:  pracaID,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return querier.Ticket{}, newStateConflict("Ticket-praca not found or not in PENDENTE status")
+			}
+			return querier.Ticket{}, err
+		}
+
+		tp = updated
+		pracaNome = praca.Nome
+		return locked, nil
+	})
+	if err != nil {
+		h.writeTicketError(w, err)
+		return
+	}
+
+	// Publicação somente após commit.
 	h.eventHub.PublishEvent(
 		ticket.LojaID,
 		ticketID,
 		tp.ID,
 		pracaID,
-		praca.Nome,
+		pracaNome,
 		ticket.NumeroSenha,
 		"CHAMADO",
 		events.EventPracaChamada,
-		&tp.ChamadoEm.Time,
+		timePtr(tp.ChamadoEm),
 		nil,
 	)
 
@@ -540,10 +563,10 @@ func (h *Handler) TicketRechamar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify ticket belongs to user's empresa
+	// Fast-fail de UX (não é proteção): a decisão de estado é tomada sob lock.
 	ticket, err := h.querier.GetTicket(r.Context(), ticketID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Ticket not found", http.StatusNotFound)
 			return
 		}
@@ -565,33 +588,56 @@ func (h *Handler) TicketRechamar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Update ticket_praca to CHAMADO (rechamada)
-	tp, err := h.querier.UpdateTicketPracaRechamar(r.Context(), querier.UpdateTicketPracaRechamarParams{
-		TicketID: ticketID,
-		PracaID:  pracaID,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) || err == pgx.ErrNoRows {
-			http.Error(w, "Ticket-praca not found or not in CHAMADO status", http.StatusConflict)
-			return
-		}
-		log.Error().Err(err).Msg("Failed to update ticket praca to rechamar")
-		http.Error(w, "Failed to update ticket praca", http.StatusInternalServerError)
+	if ticket.Status != "ABERTO" {
+		http.Error(w, "Ticket is not open", http.StatusConflict)
 		return
 	}
 
-	// Emit event with timestamps from the updated ticket_praca
+	var tp querier.TicketPraca
+	var pracaNome string
+
+	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.Ticket) (querier.Ticket, error) {
+		if err := requireTicketAberto(locked); err != nil {
+			return querier.Ticket{}, err
+		}
+
+		praca, err := h.validatePracaInTicketLoja(ctx, qtx, locked, pracaID)
+		if err != nil {
+			return querier.Ticket{}, err
+		}
+
+		updated, err := qtx.UpdateTicketPracaRechamar(ctx, querier.UpdateTicketPracaRechamarParams{
+			TicketID: ticketID,
+			PracaID:  pracaID,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return querier.Ticket{}, newStateConflict("Ticket-praca not found or not in CHAMADO status")
+			}
+			return querier.Ticket{}, err
+		}
+
+		tp = updated
+		pracaNome = praca.Nome
+		return locked, nil
+	})
+	if err != nil {
+		h.writeTicketError(w, err)
+		return
+	}
+
+	// Publicação somente após commit.
 	h.eventHub.PublishEvent(
 		ticket.LojaID,
 		ticketID,
 		tp.ID,
 		pracaID,
-		praca.Nome,
+		pracaNome,
 		ticket.NumeroSenha,
 		"CHAMADO",
 		events.EventPracaRechamada,
-		&tp.ChamadoEm.Time,
-		&tp.RechamadoEm.Time,
+		timePtr(tp.ChamadoEm),
+		timePtr(tp.RechamadoEm),
 	)
 
 	h.getTicketResponse(w, r, ticketID, claims.EmpresaID)
@@ -618,10 +664,10 @@ func (h *Handler) TicketRetirar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify ticket belongs to user's empresa
+	// Fast-fail de UX (não é proteção): a decisão de estado é tomada sob lock.
 	ticket, err := h.querier.GetTicket(r.Context(), ticketID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Ticket not found", http.StatusNotFound)
 			return
 		}
@@ -643,76 +689,87 @@ func (h *Handler) TicketRetirar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Update ticket_praca to RETIRADO
-	tp, err := h.querier.UpdateTicketPracaRetirar(r.Context(), querier.UpdateTicketPracaRetirarParams{
-		TicketID: ticketID,
-		PracaID:  pracaID,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) || err == pgx.ErrNoRows {
-			http.Error(w, "Ticket-praca not found or not in CHAMADO status", http.StatusConflict)
-			return
-		}
-		log.Error().Err(err).Msg("Failed to update ticket praca to retirar")
-		http.Error(w, "Failed to update ticket praca", http.StatusInternalServerError)
+	if ticket.Status != "ABERTO" {
+		http.Error(w, "Ticket is not open", http.StatusConflict)
 		return
 	}
 
-	// Emit PRACA_RETIRADA event
+	var tp querier.TicketPraca
+	var pracaNome string
+	var finalized bool
+
+	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.Ticket) (querier.Ticket, error) {
+		if err := requireTicketAberto(locked); err != nil {
+			return querier.Ticket{}, err
+		}
+
+		praca, err := h.validatePracaInTicketLoja(ctx, qtx, locked, pracaID)
+		if err != nil {
+			return querier.Ticket{}, err
+		}
+
+		updated, err := qtx.UpdateTicketPracaRetirar(ctx, querier.UpdateTicketPracaRetirarParams{
+			TicketID: ticketID,
+			PracaID:  pracaID,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return querier.Ticket{}, newStateConflict("Ticket-praca not found or not in CHAMADO status")
+			}
+			return querier.Ticket{}, err
+		}
+
+		// Retirada e eventual finalização na mesma transação.
+		allRetiradas, err := qtx.CheckAllPracasRetiradas(ctx, ticketID)
+		if err != nil {
+			return querier.Ticket{}, err
+		}
+
+		if allRetiradas {
+			if _, err := qtx.FinalizeTicket(ctx, ticketID); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return querier.Ticket{}, newStateConflict("Ticket is not open")
+				}
+				return querier.Ticket{}, err
+			}
+			finalized = true
+		}
+
+		tp = updated
+		pracaNome = praca.Nome
+		return locked, nil
+	})
+	if err != nil {
+		h.writeTicketError(w, err)
+		return
+	}
+
+	// Publicação somente após commit.
 	h.eventHub.PublishEvent(
 		ticket.LojaID,
 		ticketID,
 		tp.ID,
 		pracaID,
-		praca.Nome,
+		pracaNome,
 		ticket.NumeroSenha,
 		"RETIRADO",
 		events.EventPracaRetirada,
-		&tp.ChamadoEm.Time,
-		&tp.RechamadoEm.Time,
+		timePtr(tp.ChamadoEm),
+		timePtr(tp.RechamadoEm),
 	)
 
-	// Check if all pracas are RETIRADO
-	allRetiradas, err := h.querier.CheckAllPracasRetiradas(r.Context(), ticketID)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to check all pracas retiradas")
-		http.Error(w, "Failed to check ticket status", http.StatusInternalServerError)
-		return
-	}
-
-	if allRetiradas {
-		// Update ticket to FINALIZADO
-		_, err = h.querier.UpdateTicketStatus(r.Context(), querier.UpdateTicketStatusParams{
-			ID:     ticketID,
-			Status: "FINALIZADO",
-		})
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to finalize ticket")
-			http.Error(w, "Failed to finalize ticket", http.StatusInternalServerError)
-			return
-		}
-
-		// Emit TICKET_FINALIZADO event with the praca just retired
-		var chamadoEm *time.Time
-		var rechamadoEm *time.Time
-		if tp.ChamadoEm.Valid {
-			chamadoEm = &tp.ChamadoEm.Time
-		}
-		if tp.RechamadoEm.Valid {
-			rechamadoEm = &tp.RechamadoEm.Time
-		}
-
+	if finalized {
 		h.eventHub.PublishEvent(
 			ticket.LojaID,
 			ticketID,
 			tp.ID,
 			tp.PracaID,
-			praca.Nome,
+			pracaNome,
 			ticket.NumeroSenha,
 			"FINALIZADO",
 			events.EventTicketFinalizado,
-			chamadoEm,
-			rechamadoEm,
+			timePtr(tp.ChamadoEm),
+			timePtr(tp.RechamadoEm),
 		)
 	}
 
@@ -739,10 +796,10 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify ticket belongs to user's empresa
+	// Fast-fail de UX (não é proteção): a decisão de estado é tomada sob lock.
 	ticket, err := h.querier.GetTicket(r.Context(), ticketID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Ticket not found", http.StatusNotFound)
 			return
 		}
@@ -763,15 +820,48 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Update ticket to CANCELADO
-	_, err = h.querier.UpdateTicketStatus(r.Context(), querier.UpdateTicketStatusParams{
-		ID:     ticketID,
-		Status: "CANCELADO",
+	var cancelled bool
+
+	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.Ticket) (querier.Ticket, error) {
+		switch locked.Status {
+		case "ABERTO":
+			updated, err := qtx.CancelTicket(ctx, ticketID)
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return querier.Ticket{}, newStateConflict("Ticket is not open")
+				}
+				return querier.Ticket{}, err
+			}
+			cancelled = true
+			return updated, nil
+
+		case "CANCELADO":
+			// Idempotente: sem escrita e sem evento.
+			return locked, nil
+
+		default:
+			return querier.Ticket{}, newStateConflict("Cannot cancel a finalized ticket")
+		}
 	})
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to cancel ticket")
-		http.Error(w, "Failed to cancel ticket", http.StatusInternalServerError)
+		h.writeTicketError(w, err)
 		return
+	}
+
+	// Publicação somente após commit e somente em transição efetiva.
+	if cancelled {
+		h.eventHub.PublishEvent(
+			ticket.LojaID,
+			ticketID,
+			uuid.Nil,
+			uuid.Nil,
+			"",
+			ticket.NumeroSenha,
+			"CANCELADO",
+			events.EventTicketCancelado,
+			nil,
+			nil,
+		)
 	}
 
 	h.getTicketResponse(w, r, ticketID, claims.EmpresaID)
@@ -803,4 +893,14 @@ func formatTimePtr(t pgtype.Timestamptz) *string {
 		return &s
 	}
 	return nil
+}
+
+// timePtr converte um timestamptz opcional em *time.Time, preservando nil
+// quando o valor não é válido.
+func timePtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
 }

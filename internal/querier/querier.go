@@ -20,6 +20,8 @@ type Querier interface {
 	// clarity. The WHERE clause restricts conflict resolution to scoped rows.
 	AddPapelScopedToUsuario(ctx context.Context, arg AddPapelScopedToUsuarioParams) error
 	AddPermissaoToPapel(ctx context.Context, arg AddPermissaoToPapelParams) error
+	// Transição terminal guardada: só cancela ticket ABERTO.
+	CancelTicket(ctx context.Context, id uuid.UUID) (Ticket, error)
 	CheckAllPracasRetiradas(ctx context.Context, ticketID uuid.UUID) (bool, error)
 	CheckUsuarioPraca(ctx context.Context, arg CheckUsuarioPracaParams) (bool, error)
 	CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error)
@@ -39,6 +41,10 @@ type Querier interface {
 	DeletePraca(ctx context.Context, arg DeletePracaParams) error
 	DeleteUsuario(ctx context.Context, arg DeleteUsuarioParams) error
 	DeleteUsuarioPraca(ctx context.Context, arg DeleteUsuarioPracaParams) error
+	// Transição terminal guardada: só finaliza ticket ABERTO.
+	FinalizeTicket(ctx context.Context, id uuid.UUID) (Ticket, error)
+	// Somente tickets ABERTO aparecem no painel público. Tickets CANCELADO ou
+	// FINALIZADO nunca são exibidos, mesmo que alguma praça ainda esteja CHAMADO.
 	GetChamadosByPraca(ctx context.Context, pracaID uuid.UUID) ([]GetChamadosByPracaRow, error)
 	GetEmpresa(ctx context.Context, id uuid.UUID) (Empresa, error)
 	GetEmpresaByCNPJ(ctx context.Context, cnpj string) (Empresa, error)
@@ -55,6 +61,9 @@ type Querier interface {
 	GetPracaByLojaAndNome(ctx context.Context, arg GetPracaByLojaAndNomeParams) (Praca, error)
 	GetPracasByIds(ctx context.Context, arg GetPracasByIdsParams) ([]Praca, error)
 	GetTicket(ctx context.Context, id uuid.UUID) (Ticket, error)
+	// Adquire o lock da linha do ticket. Deve ser a primeira operação de qualquer
+	// transição de estado, antes de qualquer alteração em ticket_pracas.
+	GetTicketForUpdate(ctx context.Context, id uuid.UUID) (Ticket, error)
 	GetTicketPraca(ctx context.Context, arg GetTicketPracaParams) (TicketPraca, error)
 	GetTicketWithPracas(ctx context.Context, id uuid.UUID) (GetTicketWithPracasRow, error)
 	GetUsuario(ctx context.Context, id uuid.UUID) (Usuario, error)
@@ -85,7 +94,6 @@ type Querier interface {
 	UpdateTicketPracaPronto(ctx context.Context, arg UpdateTicketPracaProntoParams) (TicketPraca, error)
 	UpdateTicketPracaRechamar(ctx context.Context, arg UpdateTicketPracaRechamarParams) (TicketPraca, error)
 	UpdateTicketPracaRetirar(ctx context.Context, arg UpdateTicketPracaRetirarParams) (TicketPraca, error)
-	UpdateTicketStatus(ctx context.Context, arg UpdateTicketStatusParams) (Ticket, error)
 	UpdateUsuario(ctx context.Context, arg UpdateUsuarioParams) (Usuario, error)
 	UpdateUsuarioSenha(ctx context.Context, arg UpdateUsuarioSenhaParams) error
 }

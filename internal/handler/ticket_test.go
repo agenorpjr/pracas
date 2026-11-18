@@ -204,15 +204,35 @@ func (m *mockTicketQuerier) ListTicketPracasByTicketIDs(ctx context.Context, tic
 	return []querier.ListTicketPracasByTicketIDsRow{}, nil
 }
 
-func (m *mockTicketQuerier) UpdateTicketStatus(ctx context.Context, arg querier.UpdateTicketStatusParams) (querier.Ticket, error) {
+func (m *mockTicketQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
 	if m.err != nil {
 		return querier.Ticket{}, m.err
 	}
-	if m.ticket != nil && m.ticket.ID == arg.ID {
-		m.ticket.Status = arg.Status
-		if arg.Status == "FINALIZADO" {
-			m.ticket.FinalizadoEm = pgtype.Timestamptz{Time: time.Now(), Valid: true}
-		}
+	if m.ticket != nil && m.ticket.ID == id {
+		return *m.ticket, nil
+	}
+	return querier.Ticket{}, pgx.ErrNoRows
+}
+
+func (m *mockTicketQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+	if m.err != nil {
+		return querier.Ticket{}, m.err
+	}
+	if m.ticket != nil && m.ticket.ID == id && m.ticket.Status == "ABERTO" {
+		m.ticket.Status = "CANCELADO"
+		m.ticket.AtualizadoEm = time.Now()
+		return *m.ticket, nil
+	}
+	return querier.Ticket{}, pgx.ErrNoRows
+}
+
+func (m *mockTicketQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+	if m.err != nil {
+		return querier.Ticket{}, m.err
+	}
+	if m.ticket != nil && m.ticket.ID == id && m.ticket.Status == "ABERTO" {
+		m.ticket.Status = "FINALIZADO"
+		m.ticket.FinalizadoEm = pgtype.Timestamptz{Time: time.Now(), Valid: true}
 		m.ticket.AtualizadoEm = time.Now()
 		return *m.ticket, nil
 	}
@@ -845,6 +865,12 @@ func TestTicketPronto_Success(t *testing.T) {
 		Permissoes: []string{"ticket.operar"},
 	}
 	h := NewHandler(mockQ, jwtManager, nil)
+	attachFakeTx(h, &fakeTxQuerier{
+		ticket:       ticket,
+		loja:         mockQ.loja,
+		praca:        praca,
+		ticketPracas: ticketPracas,
+	}, nil)
 
 	w, req := makeTicketRequest(t, http.MethodPost, "/api/v1/tickets/"+ticketID.String()+"/pracas/"+pracaID.String()+"/pronto", nil, token, claims)
 	req = setTicketURLParam(req, "ticket_id", ticketID.String())
@@ -914,6 +940,12 @@ func TestTicketPronto_NotPending_Returns409(t *testing.T) {
 		Permissoes: []string{"ticket.operar"},
 	}
 	h := NewHandler(mockQ, jwtManager, nil)
+	attachFakeTx(h, &fakeTxQuerier{
+		ticket:       ticket,
+		loja:         mockQ.loja,
+		praca:        praca,
+		ticketPracas: ticketPracas,
+	}, nil)
 
 	w, req := makeTicketRequest(t, http.MethodPost, "/api/v1/tickets/"+ticketID.String()+"/pracas/"+pracaID.String()+"/pronto", nil, token, claims)
 	req = setTicketURLParam(req, "ticket_id", ticketID.String())
@@ -984,6 +1016,13 @@ func TestTicketRetirar_FinalizesTicket_WhenAllRetiradas(t *testing.T) {
 		Permissoes: []string{"ticket.operar"},
 	}
 	h := NewHandler(mockQ, jwtManager, nil)
+	attachFakeTx(h, &fakeTxQuerier{
+		ticket:       ticket,
+		loja:         mockQ.loja,
+		praca:        praca,
+		ticketPracas: ticketPracas,
+		allRetiradas: true,
+	}, nil)
 
 	w, req := makeTicketRequest(t, http.MethodPost, "/api/v1/tickets/"+ticketID.String()+"/pracas/"+pracaID.String()+"/retirar", nil, token, claims)
 	req = setTicketURLParam(req, "ticket_id", ticketID.String())
@@ -1032,6 +1071,10 @@ func TestCancelTicket_Success(t *testing.T) {
 		Permissoes: []string{"ticket.gerenciar"},
 	}
 	h := NewHandler(mockQ, jwtManager, nil)
+	attachFakeTx(h, &fakeTxQuerier{
+		ticket: ticket,
+		loja:   mockQ.loja,
+	}, nil)
 
 	w, req := makeTicketRequest(t, http.MethodPost, "/api/v1/tickets/"+ticketID.String()+"/cancelar", nil, token, claims)
 	req = setTicketURLParam(req, "ticket_id", ticketID.String())

@@ -18,6 +18,10 @@ const (
 	EventPracaRechamada   EventType = "PRACA_RECHAMADA"
 	EventPracaRetirada    EventType = "PRACA_RETIRADA"
 	EventTicketFinalizado EventType = "TICKET_FINALIZADO"
+	// EventTicketCancelado é publicado uma única vez por ticket, após o commit
+	// do cancelamento. Carrega ticket_id e loja_id; praca_id e ticket_praca_id
+	// são UUIDs zero, pois o cancelamento atinge o ticket inteiro.
+	EventTicketCancelado EventType = "TICKET_CANCELADO"
 )
 
 // Event representa um evento do sistema

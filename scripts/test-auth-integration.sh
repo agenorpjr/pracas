@@ -238,8 +238,20 @@ if [ "$LIST_TEST_EXIT_CODE" -ne 0 ]; then
     echo "==> Testes da listagem de tickets falharam com código de saída: $LIST_TEST_EXIT_CODE" >&2
 fi
 
+# ---------------------------------------------------------------------------
+# 13. Executar testes de integração do cancelamento de tickets
+# ---------------------------------------------------------------------------
+echo "==> Executando testes de integração do cancelamento: TestTicketCancelIntegrationSuite"
+
+CANCEL_TEST_EXIT_CODE=0
+go test -race -run "TestTicketCancelIntegrationSuite" -v "./internal/handler/..." || CANCEL_TEST_EXIT_CODE=$?
+
+if [ "$CANCEL_TEST_EXIT_CODE" -ne 0 ]; then
+    echo "==> Testes do cancelamento falharam com código de saída: $CANCEL_TEST_EXIT_CODE" >&2
+fi
+
 # Retorna erro se qualquer um dos testes falhou
-if [ "$TEST_EXIT_CODE" -ne 0 ] || [ "$HTTP_TEST_EXIT_CODE" -ne 0 ] || [ "$LIST_TEST_EXIT_CODE" -ne 0 ]; then
+if [ "$TEST_EXIT_CODE" -ne 0 ] || [ "$HTTP_TEST_EXIT_CODE" -ne 0 ] || [ "$LIST_TEST_EXIT_CODE" -ne 0 ] || [ "$CANCEL_TEST_EXIT_CODE" -ne 0 ]; then
     exit 1
 fi
 

@@ -26,6 +26,19 @@ func (q *Queries) CheckAllPracasRetiradas(ctx context.Context, ticketID uuid.UUI
 	return all_retiradas, err
 }
 
+const countTicketsByLoja = `-- name: CountTicketsByLoja :one
+SELECT COUNT(*)
+FROM tickets
+WHERE loja_id = $1
+`
+
+func (q *Queries) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countTicketsByLoja, lojaID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createTicket = `-- name: CreateTicket :one
 INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
 VALUES ($1, $2, $3, 'ABERTO')
@@ -362,6 +375,62 @@ func (q *Queries) ListTicketPracasByTicket(ctx context.Context, ticketID uuid.UU
 			&i.RetiradoEm,
 			&i.CriadoEm,
 			&i.AtualizadoEm,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTicketPracasByTicketIDs = `-- name: ListTicketPracasByTicketIDs :many
+SELECT
+    tp.id, tp.ticket_id, tp.praca_id, tp.status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em, tp.atualizado_em,
+    p.nome as praca_nome
+FROM ticket_pracas tp
+JOIN pracas p ON p.id = tp.praca_id
+WHERE tp.ticket_id = ANY($1::uuid[])
+ORDER BY p.ordem_exibicao, p.nome
+`
+
+type ListTicketPracasByTicketIDsRow struct {
+	ID           uuid.UUID          `json:"id"`
+	TicketID     uuid.UUID          `json:"ticket_id"`
+	PracaID      uuid.UUID          `json:"praca_id"`
+	Status       string             `json:"status"`
+	ProntoEm     pgtype.Timestamptz `json:"pronto_em"`
+	ChamadoEm    pgtype.Timestamptz `json:"chamado_em"`
+	RechamadoEm  pgtype.Timestamptz `json:"rechamado_em"`
+	RetiradoEm   pgtype.Timestamptz `json:"retirado_em"`
+	CriadoEm     time.Time          `json:"criado_em"`
+	AtualizadoEm time.Time          `json:"atualizado_em"`
+	PracaNome    string             `json:"praca_nome"`
+}
+
+func (q *Queries) ListTicketPracasByTicketIDs(ctx context.Context, ticketIds []uuid.UUID) ([]ListTicketPracasByTicketIDsRow, error) {
+	rows, err := q.db.Query(ctx, listTicketPracasByTicketIDs, ticketIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTicketPracasByTicketIDsRow{}
+	for rows.Next() {
+		var i ListTicketPracasByTicketIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TicketID,
+			&i.PracaID,
+			&i.Status,
+			&i.ProntoEm,
+			&i.ChamadoEm,
+			&i.RechamadoEm,
+			&i.RetiradoEm,
+			&i.CriadoEm,
+			&i.AtualizadoEm,
+			&i.PracaNome,
 		); err != nil {
 			return nil, err
 		}

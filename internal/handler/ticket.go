@@ -301,15 +301,58 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Total considera todos os tickets da loja, sem limit/offset.
+	total, err := h.querier.CountTicketsByLoja(r.Context(), lojaID)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to count tickets")
+		http.Error(w, "Failed to list tickets", http.StatusInternalServerError)
+		return
+	}
+
+	// Busca as praças de todos os tickets da página em uma única consulta.
+	pracasByTicket := make(map[uuid.UUID][]TicketPracaResponse)
+	if len(tickets) > 0 {
+		ticketIDs := make([]uuid.UUID, len(tickets))
+		for i, t := range tickets {
+			ticketIDs[i] = t.ID
+		}
+
+		ticketPracas, err := h.querier.ListTicketPracasByTicketIDs(r.Context(), ticketIDs)
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to list ticket pracas")
+			http.Error(w, "Failed to list tickets", http.StatusInternalServerError)
+			return
+		}
+
+		for _, tp := range ticketPracas {
+			pracasByTicket[tp.TicketID] = append(pracasByTicket[tp.TicketID], TicketPracaResponse{
+				ID:           tp.ID,
+				PracaID:      tp.PracaID,
+				PracaNome:    tp.PracaNome,
+				Status:       tp.Status,
+				ProntoEm:     formatTimePtr(tp.ProntoEm),
+				ChamadoEm:    formatTimePtr(tp.ChamadoEm),
+				RechamadoEm:  formatTimePtr(tp.RechamadoEm),
+				RetiradoEm:   formatTimePtr(tp.RetiradoEm),
+				CriadoEm:     tp.CriadoEm.Format("2006-01-02T15:04:05Z07:00"),
+				AtualizadoEm: tp.AtualizadoEm.Format("2006-01-02T15:04:05Z07:00"),
+			})
+		}
+	}
+
 	response := make([]TicketResponse, len(tickets))
 	for i, t := range tickets {
-		response[i] = h.toTicketResponse(t, nil)
+		pracas := pracasByTicket[t.ID]
+		if pracas == nil {
+			pracas = []TicketPracaResponse{}
+		}
+		response[i] = h.toTicketResponse(t, pracas)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(ListTicketsResponse{
 		Tickets: response,
-		Total:   len(response),
+		Total:   int(total),
 		Limit:   int(limit),
 		Offset:  int(offset),
 	})

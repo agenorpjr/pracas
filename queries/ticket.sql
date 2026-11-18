@@ -26,6 +26,20 @@ WHERE loja_id = $1
 ORDER BY criado_em DESC
 LIMIT $2 OFFSET $3;
 
+-- name: CountTicketsByLoja :one
+SELECT COUNT(*)
+FROM tickets
+WHERE loja_id = $1;
+
+-- name: ListTicketPracasByTicketIDs :many
+SELECT
+    tp.id, tp.ticket_id, tp.praca_id, tp.status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em, tp.atualizado_em,
+    p.nome as praca_nome
+FROM ticket_pracas tp
+JOIN pracas p ON p.id = tp.praca_id
+WHERE tp.ticket_id = ANY(sqlc.arg(ticket_ids)::uuid[])
+ORDER BY p.ordem_exibicao, p.nome;
+
 -- name: UpdateTicketStatus :one
 UPDATE tickets
 SET status = $2, atualizado_em = NOW(), finalizado_em = CASE WHEN $2 = 'FINALIZADO' THEN NOW() ELSE finalizado_em END

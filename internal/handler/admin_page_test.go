@@ -1,8 +1,11 @@
 package handler
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -418,4 +421,151 @@ func TestAdminPage_UsesTextContentForPracasData(t *testing.T) {
 
 	// Verifica que não usa template strings com dados da API
 	// O código deve usar textContent para definir valores
+}
+
+func TestAdminPage_TicketsSectionHasNoInvalidDOMReferences(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Elementos reais da seção Tickets devem existir no HTML
+	assert.Contains(t, body, "id=\"ticketsTableContainer\"")
+	assert.Contains(t, body, "id=\"ticketsTableBody\"")
+	assert.Contains(t, body, "id=\"ticketsPagination\"")
+	assert.Contains(t, body, "id=\"ticketsPageInfo\"")
+	assert.Contains(t, body, "id=\"ticketsEmpty\"")
+	assert.Contains(t, body, "id=\"ticketsError\"")
+	assert.Contains(t, body, "id=\"ticketsLoading\"")
+
+	// O container de paginação deve ser obtido explicitamente do DOM
+	assert.Contains(t, body, "const ticketsPagination = document.getElementById('ticketsPagination')")
+
+	// Não deve haver referência ao elemento inexistente ticketsList
+	assert.NotContains(t, body, "ticketsList")
+}
+
+func TestAdminPage_TicketsPaginationControlsNotOverwritten(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// O estado dos botões deve vir da função pura de paginação
+	assert.Contains(t, body, "function computeTicketsPaginationState")
+	assert.Contains(t, body, "ticketsBtnAnterior.disabled = state.anteriorDisabled")
+	assert.Contains(t, body, "ticketsBtnProxima.disabled = state.proximaDisabled")
+
+	// O finally não deve reabilitar "Próxima" incondicionalmente
+	assert.NotContains(t, body, "ticketsBtnProxima.disabled = false")
+	assert.NotContains(t, body, "ticketsBtnAnterior.disabled = ticketsOffset <= 0")
+}
+
+// extractJSFunction extrai o texto de uma função JS declarada no HTML servido.
+func extractJSFunction(t *testing.T, source, name string) string {
+	t.Helper()
+
+	marker := "function " + name + "("
+	start := strings.Index(source, marker)
+	if start < 0 {
+		t.Fatalf("função %s não encontrada no HTML", name)
+	}
+
+	open := strings.Index(source[start:], "{")
+	if open < 0 {
+		t.Fatalf("corpo da função %s não encontrado", name)
+	}
+	open += start
+
+	depth := 0
+	for i := open; i < len(source); i++ {
+		switch source[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return source[start : i+1]
+			}
+		}
+	}
+
+	t.Fatalf("fim da função %s não encontrado", name)
+	return ""
+}
+
+func TestAdminPage_TicketsPaginationStateBehavior(t *testing.T) {
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node não disponível: teste de comportamento JS ignorado")
+	}
+
+	h := &Handler{}
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+	h.AdminPage(w, req)
+
+	fn := extractJSFunction(t, w.Body.String(), "computeTicketsPaginationState")
+
+	cases := []struct {
+		name           string
+		total          int
+		limit          int
+		offset         int
+		wantAnterior   bool
+		wantProxima    bool
+		wantPagina     int
+		wantTotalPages int
+	}{
+		{"primeira pagina de tres", 120, 50, 0, true, false, 1, 3},
+		{"pagina intermediaria", 120, 50, 50, false, false, 2, 3},
+		{"ultima pagina", 120, 50, 100, false, true, 3, 3},
+		{"pagina unica", 50, 50, 0, true, true, 1, 1},
+		{"lista vazia", 0, 50, 0, true, true, 1, 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			script := fmt.Sprintf(
+				"const ticketsLimit = 50;\n%s\nconst s = computeTicketsPaginationState(%d, %d, %d);\nprocess.stdout.write(JSON.stringify(s));",
+				fn, tc.total, tc.limit, tc.offset,
+			)
+
+			out, err := exec.Command(nodePath, "-e", script).Output()
+			if err != nil {
+				t.Fatalf("falha ao executar node: %v", err)
+			}
+
+			var state struct {
+				PaginaAtual      int  `json:"paginaAtual"`
+				TotalPaginas     int  `json:"totalPaginas"`
+				AnteriorDisabled bool `json:"anteriorDisabled"`
+				ProximaDisabled  bool `json:"proximaDisabled"`
+			}
+			if err := json.Unmarshal(out, &state); err != nil {
+				t.Fatalf("falha ao decodificar saída do node: %v (%s)", err, out)
+			}
+
+			if state.AnteriorDisabled != tc.wantAnterior {
+				t.Errorf("anteriorDisabled = %v, want %v", state.AnteriorDisabled, tc.wantAnterior)
+			}
+			if state.ProximaDisabled != tc.wantProxima {
+				t.Errorf("proximaDisabled = %v, want %v", state.ProximaDisabled, tc.wantProxima)
+			}
+			if state.PaginaAtual != tc.wantPagina {
+				t.Errorf("paginaAtual = %d, want %d", state.PaginaAtual, tc.wantPagina)
+			}
+			if state.TotalPaginas != tc.wantTotalPages {
+				t.Errorf("totalPaginas = %d, want %d", state.TotalPaginas, tc.wantTotalPages)
+			}
+		})
+	}
 }

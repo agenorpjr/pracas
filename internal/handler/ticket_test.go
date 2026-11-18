@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,17 +20,19 @@ import (
 )
 
 type mockTicketQuerier struct {
-	empresaID    uuid.UUID
-	lojaID       uuid.UUID
-	usuarioID    uuid.UUID
-	ticket       *querier.Ticket
-	tickets      []querier.Ticket
-	ticketPracas []querier.TicketPraca
-	loja         *querier.Loja
-	praca        *querier.Praca
-	err          error
-	hasPermissao bool
-	allRetiradas bool
+	empresaID               uuid.UUID
+	lojaID                  uuid.UUID
+	usuarioID               uuid.UUID
+	ticket                  *querier.Ticket
+	tickets                 []querier.Ticket
+	ticketsTotal            int64
+	ticketPracas            []querier.TicketPraca
+	ticketPracasByTicketIDs []querier.ListTicketPracasByTicketIDsRow
+	loja                    *querier.Loja
+	praca                   *querier.Praca
+	err                     error
+	hasPermissao            bool
+	allRetiradas            bool
 }
 
 func (m *mockTicketQuerier) GetUsuarioByEmailOnly(ctx context.Context, email string) (querier.Usuario, error) {
@@ -160,13 +163,45 @@ func (m *mockTicketQuerier) ListTicketsByLoja(ctx context.Context, arg querier.L
 	if m.err != nil {
 		return nil, m.err
 	}
+
+	var all []querier.Ticket
 	if m.tickets != nil {
-		return m.tickets, nil
+		all = m.tickets
+	} else if m.ticket != nil {
+		all = []querier.Ticket{*m.ticket}
+	} else {
+		return []querier.Ticket{}, nil
 	}
-	if m.ticket != nil {
-		return []querier.Ticket{*m.ticket}, nil
+
+	start := int(arg.Offset)
+	if start > len(all) {
+		start = len(all)
 	}
-	return []querier.Ticket{}, nil
+	end := start + int(arg.Limit)
+	if end > len(all) {
+		end = len(all)
+	}
+	return all[start:end], nil
+}
+
+func (m *mockTicketQuerier) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	if m.err != nil {
+		return 0, m.err
+	}
+	if m.ticketsTotal > 0 {
+		return m.ticketsTotal, nil
+	}
+	return int64(len(m.tickets)), nil
+}
+
+func (m *mockTicketQuerier) ListTicketPracasByTicketIDs(ctx context.Context, ticketIDs []uuid.UUID) ([]querier.ListTicketPracasByTicketIDsRow, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	if m.ticketPracasByTicketIDs != nil {
+		return m.ticketPracasByTicketIDs, nil
+	}
+	return []querier.ListTicketPracasByTicketIDsRow{}, nil
 }
 
 func (m *mockTicketQuerier) UpdateTicketStatus(ctx context.Context, arg querier.UpdateTicketStatusParams) (querier.Ticket, error) {
@@ -1225,5 +1260,267 @@ func TestGenerateSenha(t *testing.T) {
 		if result != tt.expected {
 			t.Errorf("generateSenha(%d) = %s, want %s", tt.input, result, tt.expected)
 		}
+	}
+}
+
+// buildListTicketsMock cria um mock com loja válida para a empresa informada.
+func buildListTicketsMock(empresaID, lojaID, usuarioID uuid.UUID) *mockTicketQuerier {
+	return &mockTicketQuerier{
+		empresaID: empresaID,
+		lojaID:    lojaID,
+		usuarioID: usuarioID,
+		loja: &querier.Loja{
+			ID:        lojaID,
+			EmpresaID: empresaID,
+			Nome:      "Test Loja",
+			Codigo:    "TEST001",
+			Ativo:     true,
+		},
+	}
+}
+
+func makeListTicketsClaims(empresaID, usuarioID uuid.UUID) *auth.Claims {
+	return &auth.Claims{
+		UsuarioID:  usuarioID,
+		EmpresaID:  empresaID,
+		Papeis:     []string{"ADMIN"},
+		Permissoes: []string{"ticket.gerenciar", "loja.gerenciar"},
+	}
+}
+
+func makeTicketsPage(lojaID uuid.UUID, count int) []querier.Ticket {
+	tickets := make([]querier.Ticket, count)
+	for i := range tickets {
+		tickets[i] = querier.Ticket{
+			ID:             uuid.New(),
+			LojaID:         lojaID,
+			NumeroSenha:    fmt.Sprintf("A%03d", i+1),
+			DataReferencia: pgtype.Date{Time: time.Now(), Valid: true},
+			Status:         "ABERTO",
+			CriadoEm:       time.Now(),
+			AtualizadoEm:   time.Now(),
+		}
+	}
+	return tickets
+}
+
+func TestListTickets_FirstPage_TotalReflectsAllTickets(t *testing.T) {
+	empresaID := uuid.New()
+	lojaID := uuid.New()
+	usuarioID := uuid.New()
+
+	mockQ := buildListTicketsMock(empresaID, lojaID, usuarioID)
+	mockQ.tickets = makeTicketsPage(lojaID, 120)
+	mockQ.ticketsTotal = 120
+
+	h := NewHandler(mockQ, nil, nil)
+	claims := makeListTicketsClaims(empresaID, usuarioID)
+
+	w, req := makeTicketRequest(t, http.MethodGet, "/api/v1/lojas/"+lojaID.String()+"/tickets?limit=50&offset=0", nil, "", claims)
+	req = setTicketURLParam(req, "loja_id", lojaID.String())
+	h.ListTickets(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected status 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp ListTicketsResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("Failed to decode response: %v", err)
+	}
+
+	if len(resp.Tickets) != 50 {
+		t.Errorf("Expected 50 tickets on first page, got %d", len(resp.Tickets))
+	}
+	if resp.Total != 120 {
+		t.Errorf("Expected total 120 (all tickets, not page size), got %d", resp.Total)
+	}
+	if resp.Limit != 50 {
+		t.Errorf("Expected limit 50, got %d", resp.Limit)
+	}
+	if resp.Offset != 0 {
+		t.Errorf("Expected offset 0, got %d", resp.Offset)
+	}
+}
+
+func TestListTickets_SecondPage_KeepsTotal(t *testing.T) {
+	empresaID := uuid.New()
+	lojaID := uuid.New()
+	usuarioID := uuid.New()
+
+	mockQ := buildListTicketsMock(empresaID, lojaID, usuarioID)
+	mockQ.tickets = makeTicketsPage(lojaID, 120)
+	mockQ.ticketsTotal = 120
+
+	h := NewHandler(mockQ, nil, nil)
+	claims := makeListTicketsClaims(empresaID, usuarioID)
+
+	w, req := makeTicketRequest(t, http.MethodGet, "/api/v1/lojas/"+lojaID.String()+"/tickets?limit=50&offset=50", nil, "", claims)
+	req = setTicketURLParam(req, "loja_id", lojaID.String())
+	h.ListTickets(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected status 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp ListTicketsResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("Failed to decode response: %v", err)
+	}
+
+	if len(resp.Tickets) != 50 {
+		t.Errorf("Expected 50 tickets on second page, got %d", len(resp.Tickets))
+	}
+	if resp.Total != 120 {
+		t.Errorf("Expected total 120 on second page, got %d", resp.Total)
+	}
+	if resp.Offset != 50 {
+		t.Errorf("Expected offset 50, got %d", resp.Offset)
+	}
+}
+
+func TestListTickets_EmptyListing(t *testing.T) {
+	empresaID := uuid.New()
+	lojaID := uuid.New()
+	usuarioID := uuid.New()
+
+	mockQ := buildListTicketsMock(empresaID, lojaID, usuarioID)
+
+	h := NewHandler(mockQ, nil, nil)
+	claims := makeListTicketsClaims(empresaID, usuarioID)
+
+	w, req := makeTicketRequest(t, http.MethodGet, "/api/v1/lojas/"+lojaID.String()+"/tickets", nil, "", claims)
+	req = setTicketURLParam(req, "loja_id", lojaID.String())
+	h.ListTickets(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected status 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp ListTicketsResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("Failed to decode response: %v", err)
+	}
+
+	if resp.Tickets == nil {
+		t.Error("Expected tickets to be an empty array, got null")
+	}
+	if len(resp.Tickets) != 0 {
+		t.Errorf("Expected 0 tickets, got %d", len(resp.Tickets))
+	}
+	if resp.Total != 0 {
+		t.Errorf("Expected total 0, got %d", resp.Total)
+	}
+}
+
+func TestListTickets_PracasCountPerTicket(t *testing.T) {
+	empresaID := uuid.New()
+	lojaID := uuid.New()
+	usuarioID := uuid.New()
+
+	tickets := makeTicketsPage(lojaID, 2)
+	now := time.Now()
+
+	mockQ := buildListTicketsMock(empresaID, lojaID, usuarioID)
+	mockQ.tickets = tickets
+	mockQ.ticketsTotal = 2
+	mockQ.ticketPracasByTicketIDs = []querier.ListTicketPracasByTicketIDsRow{
+		{
+			ID:           uuid.New(),
+			TicketID:     tickets[0].ID,
+			PracaID:      uuid.New(),
+			Status:       "PENDENTE",
+			CriadoEm:     now,
+			AtualizadoEm: now,
+			PracaNome:    "Bebidas",
+		},
+		{
+			ID:           uuid.New(),
+			TicketID:     tickets[0].ID,
+			PracaID:      uuid.New(),
+			Status:       "PENDENTE",
+			CriadoEm:     now,
+			AtualizadoEm: now,
+			PracaNome:    "Padaria",
+		},
+		{
+			ID:           uuid.New(),
+			TicketID:     tickets[1].ID,
+			PracaID:      uuid.New(),
+			Status:       "PENDENTE",
+			CriadoEm:     now,
+			AtualizadoEm: now,
+			PracaNome:    "Açougue",
+		},
+	}
+
+	h := NewHandler(mockQ, nil, nil)
+	claims := makeListTicketsClaims(empresaID, usuarioID)
+
+	w, req := makeTicketRequest(t, http.MethodGet, "/api/v1/lojas/"+lojaID.String()+"/tickets", nil, "", claims)
+	req = setTicketURLParam(req, "loja_id", lojaID.String())
+	h.ListTickets(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected status 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp ListTicketsResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("Failed to decode response: %v", err)
+	}
+
+	if len(resp.Tickets) != 2 {
+		t.Fatalf("Expected 2 tickets, got %d", len(resp.Tickets))
+	}
+	if len(resp.Tickets[0].Pracas) != 2 {
+		t.Errorf("Expected 2 pracas for first ticket, got %d", len(resp.Tickets[0].Pracas))
+	}
+	if len(resp.Tickets[1].Pracas) != 1 {
+		t.Errorf("Expected 1 praca for second ticket, got %d", len(resp.Tickets[1].Pracas))
+	}
+	if resp.Tickets[0].Pracas[0].PracaNome != "Bebidas" {
+		t.Errorf("Expected first praca name Bebidas, got %q", resp.Tickets[0].Pracas[0].PracaNome)
+	}
+	if resp.Tickets[1].Pracas[0].PracaNome != "Açougue" {
+		t.Errorf("Expected second ticket praca name Açougue, got %q", resp.Tickets[1].Pracas[0].PracaNome)
+	}
+}
+
+func TestListTickets_FromOtherEmpresa_Returns404(t *testing.T) {
+	empresaID := uuid.New()
+	otherEmpresaID := uuid.New()
+	lojaID := uuid.New()
+	usuarioID := uuid.New()
+
+	mockQ := buildListTicketsMock(empresaID, lojaID, usuarioID)
+	mockQ.loja.EmpresaID = otherEmpresaID
+	mockQ.tickets = makeTicketsPage(lojaID, 1)
+	mockQ.ticketsTotal = 1
+
+	h := NewHandler(mockQ, nil, nil)
+	claims := makeListTicketsClaims(empresaID, usuarioID)
+
+	w, req := makeTicketRequest(t, http.MethodGet, "/api/v1/lojas/"+lojaID.String()+"/tickets", nil, "", claims)
+	req = setTicketURLParam(req, "loja_id", lojaID.String())
+	h.ListTickets(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Errorf("Expected status 404 for loja from another empresa, got %d", w.Code)
+	}
+}
+
+func TestListTickets_WithoutClaims_Returns401(t *testing.T) {
+	lojaID := uuid.New()
+
+	mockQ := &mockTicketQuerier{}
+	h := NewHandler(mockQ, nil, nil)
+
+	w, req := makeTicketRequest(t, http.MethodGet, "/api/v1/lojas/"+lojaID.String()+"/tickets", nil, "")
+	req = setTicketURLParam(req, "loja_id", lojaID.String())
+	h.ListTickets(w, req)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("Expected status 401 without claims, got %d", w.Code)
 	}
 }

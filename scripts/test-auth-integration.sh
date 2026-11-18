@@ -127,6 +127,12 @@ if [ -z "$HOST_PORT" ]; then
     exit 1
 fi
 
+# Segurança: nunca usar a porta do banco operacional (localhost:5434).
+if [ "$HOST_PORT" = "5434" ]; then
+    echo "ERRO: porta publicada ($HOST_PORT) coincide com a porta do banco operacional" >&2
+    exit 1
+fi
+
 echo "==> Porta publicada: $HOST_PORT"
 
 # ---------------------------------------------------------------------------
@@ -220,8 +226,20 @@ if [ "$HTTP_TEST_EXIT_CODE" -ne 0 ]; then
     echo "==> Testes HTTP falharam com código de saída: $HTTP_TEST_EXIT_CODE" >&2
 fi
 
+# ---------------------------------------------------------------------------
+# 12. Executar testes de integração da listagem de tickets
+# ---------------------------------------------------------------------------
+echo "==> Executando testes de integração da listagem de tickets: TestTicketListIntegrationSuite"
+
+LIST_TEST_EXIT_CODE=0
+go test -race -run "TestTicketListIntegrationSuite" -v "./internal/handler/..." || LIST_TEST_EXIT_CODE=$?
+
+if [ "$LIST_TEST_EXIT_CODE" -ne 0 ]; then
+    echo "==> Testes da listagem de tickets falharam com código de saída: $LIST_TEST_EXIT_CODE" >&2
+fi
+
 # Retorna erro se qualquer um dos testes falhou
-if [ "$TEST_EXIT_CODE" -ne 0 ] || [ "$HTTP_TEST_EXIT_CODE" -ne 0 ]; then
+if [ "$TEST_EXIT_CODE" -ne 0 ] || [ "$HTTP_TEST_EXIT_CODE" -ne 0 ] || [ "$LIST_TEST_EXIT_CODE" -ne 0 ]; then
     exit 1
 fi
 

@@ -22,6 +22,7 @@ type Querier interface {
 	AddPermissaoToPapel(ctx context.Context, arg AddPermissaoToPapelParams) error
 	CheckAllPracasRetiradas(ctx context.Context, ticketID uuid.UUID) (bool, error)
 	CheckUsuarioPraca(ctx context.Context, arg CheckUsuarioPracaParams) (bool, error)
+	CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error)
 	CountUsuarioPracas(ctx context.Context, usuarioID uuid.UUID) (int64, error)
 	CreateEmpresa(ctx context.Context, arg CreateEmpresaParams) (Empresa, error)
 	CreateLoja(ctx context.Context, arg CreateLojaParams) (Loja, error)
@@ -70,6 +71,7 @@ type Querier interface {
 	ListPracasByLoja(ctx context.Context, arg ListPracasByLojaParams) ([]Praca, error)
 	ListPracasByUsuario(ctx context.Context, usuarioID uuid.UUID) ([]Praca, error)
 	ListTicketPracasByTicket(ctx context.Context, ticketID uuid.UUID) ([]TicketPraca, error)
+	ListTicketPracasByTicketIDs(ctx context.Context, ticketIds []uuid.UUID) ([]ListTicketPracasByTicketIDsRow, error)
 	ListTicketsByLoja(ctx context.Context, arg ListTicketsByLojaParams) ([]Ticket, error)
 	ListUsuarioPracasWithDetails(ctx context.Context, usuarioID uuid.UUID) ([]ListUsuarioPracasWithDetailsRow, error)
 	ListUsuarios(ctx context.Context, arg ListUsuariosParams) ([]Usuario, error)

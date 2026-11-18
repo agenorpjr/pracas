@@ -1151,7 +1151,7 @@
         const ticketsLoading = document.getElementById('ticketsLoading');
         const ticketsError = document.getElementById('ticketsError');
         const ticketsEmpty = document.getElementById('ticketsEmpty');
-        const ticketsList = document.getElementById('ticketsList');
+        const ticketsPagination = document.getElementById('ticketsPagination');
         const ticketsTableContainer = document.getElementById('ticketsTableContainer');
         const ticketsTableBody = document.getElementById('ticketsTableBody');
         const ticketsPageInfo = document.getElementById('ticketsPageInfo');
@@ -1385,7 +1385,8 @@
                     // Cache vazio: exibe mensagem neutra, sem chamada de API
                     ticketsLojaSelectContainer.style.display = 'none';
                     ticketsNoLojas.style.display = 'block';
-                    ticketsList.style.display = 'none';
+                    ticketsTableContainer.style.display = 'none';
+                    ticketsPagination.style.display = 'none';
                     ticketsEmpty.style.display = 'none';
                     ticketsError.style.display = 'none';
                 }
@@ -1828,20 +1829,61 @@
         let ticketsOffset = 0;
         const ticketsLimit = 50;
 
+        // Última página renderizada com sucesso (usada para reverter em caso de erro)
+        let ticketsRenderedOffset = 0;
+        let ticketsRenderedTotal = 0;
+        let ticketsHasRenderedPage = false;
+
         // Flag para impedir requisições concorrentes de tickets
         let ticketsLoadingRequest = false;
+
+        /**
+         * Calcula o estado dos controles de paginação de tickets.
+         * Função pura: não acessa o DOM.
+         * @param {number} total - total de tickets que correspondem ao filtro
+         * @param {number} limit - tamanho da página
+         * @param {number} offset - deslocamento da página atual
+         * @returns {{paginaAtual: number, totalPaginas: number, anteriorDisabled: boolean, proximaDisabled: boolean}}
+         */
+        function computeTicketsPaginationState(total, limit, offset) {
+            const safeLimit = typeof limit === 'number' && limit > 0 ? limit : ticketsLimit;
+            const safeTotal = typeof total === 'number' && total > 0 ? total : 0;
+            const safeOffset = typeof offset === 'number' && offset > 0 ? offset : 0;
+
+            const totalPaginas = Math.max(Math.ceil(safeTotal / safeLimit), 1);
+            const paginaAtual = Math.min(Math.floor(safeOffset / safeLimit) + 1, totalPaginas);
+
+            return {
+                paginaAtual: paginaAtual,
+                totalPaginas: totalPaginas,
+                anteriorDisabled: safeOffset <= 0,
+                proximaDisabled: safeTotal === 0 || safeOffset + safeLimit >= safeTotal,
+            };
+        }
+
+        function applyTicketsPaginationState(state) {
+            ticketsPageInfo.textContent = 'Página ' + state.paginaAtual + ' de ' + state.totalPaginas;
+            ticketsBtnAnterior.disabled = state.anteriorDisabled;
+            ticketsBtnProxima.disabled = state.proximaDisabled;
+        }
+
+        function resetTicketsPaginationState() {
+            ticketsOffset = 0;
+            ticketsRenderedOffset = 0;
+            ticketsRenderedTotal = 0;
+            ticketsHasRenderedPage = false;
+        }
 
         function populateTicketsLojaSelect(lojas) {
             ticketsLojasCache = lojas || [];
             ticketsLojaSelect.innerHTML = ''; // Limpa options
 
             // Reset paginação
-            ticketsOffset = 0;
+            resetTicketsPaginationState();
 
             if (ticketsLojasCache.length === 0) {
                 ticketsLojaSelectContainer.style.display = 'none';
                 ticketsNoLojas.style.display = 'block';
-                ticketsList.style.display = 'none';
                 ticketsEmpty.style.display = 'none';
                 ticketsError.style.display = 'none';
                 ticketsTableContainer.style.display = 'none';
@@ -1891,7 +1933,7 @@
             }
             ticketsLoadingRequest = true;
 
-            // Desabilita controles durante carregamento
+            // Desabilita controles durante carregamento (sem navegação concorrente)
             ticketsBtnAnterior.disabled = true;
             ticketsBtnProxima.disabled = true;
             ticketsLojaSelect.disabled = true;
@@ -1902,7 +1944,6 @@
             ticketsEmpty.style.display = 'none';
             ticketsTableContainer.style.display = 'none';
             ticketsPagination.style.display = 'none';
-            ticketsTableBody.textContent = '';
 
             try {
                 const url = '/api/v1/lojas/' + encodeURIComponent(lojaId) + '/tickets?limit=' + ticketsLimit + '&offset=' + ticketsOffset;
@@ -1912,13 +1953,23 @@
 
                 const tickets = data && data.tickets ? data.tickets : [];
                 const total = data && typeof data.total === 'number' ? data.total : tickets.length;
-                const limit = data && typeof data.limit === 'number' ? data.limit : ticketsLimit;
+                const limit = data && typeof data.limit === 'number' && data.limit > 0 ? data.limit : ticketsLimit;
                 const offset = data && typeof data.offset === 'number' ? data.offset : ticketsOffset;
 
-                if (!tickets || tickets.length === 0) {
+                if (tickets.length === 0) {
+                    // Lista vazia: mantém ambos os controles desabilitados
+                    ticketsOffset = 0;
+                    ticketsRenderedOffset = 0;
+                    ticketsRenderedTotal = total;
+                    ticketsHasRenderedPage = false;
+                    ticketsTableBody.textContent = '';
                     ticketsEmpty.style.display = 'block';
+                    applyTicketsPaginationState(computeTicketsPaginationState(total, limit, 0));
                     return;
                 }
+
+                // Limpa a tabela apenas quando há dados novos para renderizar
+                ticketsTableBody.textContent = '';
 
                 // Renderiza tabela usando apenas createElement e textContent
                 tickets.forEach(ticket => {
@@ -1968,14 +2019,11 @@
                     ticketsTableBody.appendChild(tr);
                 });
 
-                // Atualiza paginação
-                const paginaAtual = Math.floor(offset / limit) + 1;
-                const totalPaginas = Math.ceil(total / limit);
-                ticketsPageInfo.textContent = 'Página ' + paginaAtual + ' de ' + Math.max(totalPaginas, 1);
-
-                // Habilita/desabilita botões
-                ticketsBtnAnterior.disabled = offset <= 0;
-                ticketsBtnProxima.disabled = offset + limit >= total;
+                // Atualiza paginação com base no total real e no offset da página
+                ticketsRenderedOffset = offset;
+                ticketsRenderedTotal = total;
+                ticketsHasRenderedPage = true;
+                applyTicketsPaginationState(computeTicketsPaginationState(total, limit, offset));
 
                 ticketsTableContainer.style.display = 'block';
                 ticketsPagination.style.display = 'flex';
@@ -1984,11 +2032,21 @@
                 // Erro já tratado no apiFetch (401/403/outros)
                 ticketsError.textContent = 'Falha ao carregar tickets. Tente novamente.';
                 ticketsError.style.display = 'block';
+
+                // Reverte para a última página renderizada com sucesso
+                ticketsOffset = ticketsRenderedOffset;
+                if (ticketsHasRenderedPage) {
+                    applyTicketsPaginationState(computeTicketsPaginationState(ticketsRenderedTotal, ticketsLimit, ticketsRenderedOffset));
+                    ticketsTableContainer.style.display = 'block';
+                    ticketsPagination.style.display = 'flex';
+                } else {
+                    ticketsBtnAnterior.disabled = true;
+                    ticketsBtnProxima.disabled = true;
+                    ticketsPagination.style.display = 'none';
+                }
             } finally {
-                // Reabilita controles após conclusão, sucesso ou erro
+                // Apenas libera o bloqueio; não sobrescreve o estado dos botões
                 ticketsLoadingRequest = false;
-                ticketsBtnAnterior.disabled = ticketsOffset <= 0;
-                ticketsBtnProxima.disabled = false;
                 ticketsLojaSelect.disabled = false;
             }
         }
@@ -1997,7 +2055,7 @@
         ticketsLojaSelect.addEventListener('change', (e) => {
             const lojaId = e.target.value;
             if (lojaId) {
-                ticketsOffset = 0;
+                resetTicketsPaginationState();
                 loadTickets(lojaId);
             } else {
                 ticketsTableContainer.style.display = 'none';

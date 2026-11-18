@@ -192,6 +192,12 @@ func (m *mockQuerier) GetTicketWithPracas(ctx context.Context, id uuid.UUID) (qu
 func (m *mockQuerier) ListTicketsByLoja(ctx context.Context, arg querier.ListTicketsByLojaParams) ([]querier.Ticket, error) {
 	return nil, nil
 }
+func (m *mockQuerier) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	return 0, nil
+}
+func (m *mockQuerier) ListTicketPracasByTicketIDs(ctx context.Context, ticketIDs []uuid.UUID) ([]querier.ListTicketPracasByTicketIDsRow, error) {
+	return nil, nil
+}
 func (m *mockQuerier) UpdateTicketStatus(ctx context.Context, arg querier.UpdateTicketStatusParams) (querier.Ticket, error) {
 	return querier.Ticket{}, nil
 }

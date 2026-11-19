@@ -32,6 +32,11 @@ func main() {
 		log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
 	}
 
+	// Validate configuration (fails fast in production)
+	if err := cfg.Validate(); err != nil {
+		log.Fatal().Err(err).Msg("Invalid configuration")
+	}
+
 	log.Info().Msg("Starting chamada-pracas API")
 
 	// Initialize database connection
@@ -48,9 +53,6 @@ func main() {
 	q := querier.New(database.Pool)
 
 	// Initialize JWT manager
-	if cfg.JWTSecret == "" && !cfg.IsDevelopment() {
-		log.Fatal().Msg("JWT_SECRET is required in production")
-	}
 	jwtSecret := cfg.JWTSecret
 	if jwtSecret == "" {
 		jwtSecret = "chamada-pracas-dev-secret-change-in-production"
@@ -71,8 +73,9 @@ func main() {
 	r.Use(middleware.CORS(middleware.NewCORSConfig(cfg.CORSAllowedOrigins, cfg.IsDevelopment())))
 	r.Use(middleware.SecurityHeaders(!cfg.IsDevelopment()))
 
-	// Health check endpoint
+	// Health check endpoints
 	r.Get("/health", h.Health)
+	r.Get("/ready", h.Ready)
 
 	// Public routes
 	r.Post("/api/v1/auth/login", h.Login)

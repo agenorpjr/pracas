@@ -1,8 +1,11 @@
 package config
 
 import (
+	"errors"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -43,4 +46,53 @@ func (c *Config) IsDevelopment() bool {
 func (c *Config) GetAPIPortInt() int {
 	port, _ := strconv.Atoi(c.APIPort)
 	return port
+}
+
+// Validate valida a configuração para produção.
+// Em desenvolvimento, usa defaults e não falha.
+// Em produção, exige JWT_SECRET forte e CORS_ALLOWED_ORIGINS configurado.
+func (c *Config) Validate() error {
+	if c.IsDevelopment() {
+		return nil
+	}
+
+	var errs []string
+
+	// JWT_SECRET: mínimo 32 caracteres em produção
+	if len(c.JWTSecret) < 32 {
+		errs = append(errs, "JWT_SECRET deve ter pelo menos 32 caracteres em produção")
+	}
+
+	// DATABASE_URL: deve ser uma URL válida de postgres
+	if c.DatabaseURL == "" {
+		errs = append(errs, "DATABASE_URL é obrigatório")
+	} else {
+		u, err := url.Parse(c.DatabaseURL)
+		if err != nil || u.Scheme != "postgres" && u.Scheme != "postgresql" {
+			errs = append(errs, "DATABASE_URL deve ser uma URL postgres válida")
+		}
+	}
+
+	// CORS_ALLOWED_ORIGINS: obrigatório em produção
+	if c.CORSAllowedOrigins == "" {
+		errs = append(errs, "CORS_ALLOWED_ORIGINS é obrigatório em produção")
+	} else {
+		// Validar que cada origem é uma URL válida
+		origins := strings.Split(c.CORSAllowedOrigins, ",")
+		for _, o := range origins {
+			o = strings.TrimSpace(o)
+			if o == "" {
+				continue
+			}
+			if _, err := url.ParseRequestURI(o); err != nil {
+				errs = append(errs, "CORS_ALLOWED_ORIGINS contém origem inválida: "+o)
+			}
+		}
+	}
+
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+
+	return nil
 }

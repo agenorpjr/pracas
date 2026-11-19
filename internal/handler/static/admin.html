@@ -903,7 +903,10 @@
 
                 <!-- Tickets -->
                 <section id="sectionTickets" class="admin-section" style="display: none;">
-                    <h3>Tickets</h3>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                        <h3 style="margin: 0;">Tickets</h3>
+                        <button type="button" id="btnNovoTicket" class="btn btn-primary" style="width: auto; min-width: 140px; display: none;">Novo ticket</button>
+                    </div>
                     <div id="ticketsLojaSelectContainer" class="tickets-loja-select-container" style="display: none; margin-bottom: 16px;">
                         <label for="ticketsLojaSelect" style="display: block; font-size: 0.85rem; font-weight: 500; color: var(--text-color); margin-bottom: 6px;">Selecione a loja</label>
                         <select id="ticketsLojaSelect" style="width: 100%; padding: 10px 12px; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-color); font-size: 0.95rem;">
@@ -1172,6 +1175,23 @@
         const modalFieldFinalizadoEmContainer = document.getElementById('modalFieldFinalizadoEmContainer');
         const modalFieldFinalizadoEm = document.getElementById('modalFieldFinalizadoEm');
         const modalPracasList = document.getElementById('modalPracasList');
+        const modalActionsSection = document.getElementById('modalActionsSection');
+        const modalActionsList = document.getElementById('modalActionsList');
+
+        // Create ticket modal elements
+        const createTicketModalOverlay = document.getElementById('createTicketModalOverlay');
+        const btnCreateTicketModalClose = document.getElementById('btnCreateTicketModalClose');
+        const createTicketLoading = document.getElementById('createTicketLoading');
+        const createTicketError = document.getElementById('createTicketError');
+        const createTicketContent = document.getElementById('createTicketContent');
+        const createTicketLojaNome = document.getElementById('createTicketLojaNome');
+        const createTicketPracasList = document.getElementById('createTicketPracasList');
+        const createTicketPracasError = document.getElementById('createTicketPracasError');
+        const btnCreateTicketCancel = document.getElementById('btnCreateTicketCancel');
+        const btnCreateTicketSubmit = document.getElementById('btnCreateTicketSubmit');
+
+        // Novo ticket button
+        const btnNovoTicket = document.getElementById('btnNovoTicket');
 
         // ============================
         // API Fetch Wrapper
@@ -1390,6 +1410,10 @@
                     ticketsEmpty.style.display = 'none';
                     ticketsError.style.display = 'none';
                 }
+                // Mostra botão "Novo ticket" se tem permissão ticket.gerenciar
+                btnNovoTicket.style.display = 'inline-block';
+            } else {
+                btnNovoTicket.style.display = 'none';
             }
 
             // Mostra/esconde container de abas
@@ -2175,6 +2199,11 @@
                 }
 
                 modalContent.style.display = 'block';
+
+                // Construir ações baseadas no status do ticket e permissões
+                currentTicketId = ticketId;
+                currentTicketPracas = ticket.pracas || [];
+                buildTicketActions(ticket, currentTicketPracas);
             } catch (error) {
                 modalLoading.style.display = 'none';
                 modalError.textContent = 'Falha ao carregar detalhes do ticket. Tente novamente.';
@@ -2212,6 +2241,282 @@
         });
 
         // ============================
+        // Create Ticket Modal
+        // ============================
+        let createTicketSelectedPracas = new Set();
+        let createTicketCurrentLojaId = null;
+
+        function openCreateTicketModal(lojaId, lojaNome) {
+            createTicketCurrentLojaId = lojaId;
+            createTicketSelectedPracas.clear();
+            createTicketLojaNome.textContent = lojaNome;
+            createTicketPracasList.textContent = '';
+            createTicketPracasError.style.display = 'none';
+            btnCreateTicketSubmit.disabled = true;
+            createTicketError.style.display = 'none';
+            createTicketContent.style.display = 'block';
+            createTicketLoading.style.display = 'none';
+            createTicketModalOverlay.classList.add('visible');
+
+            // Carregar praças ativas da loja
+            loadPracasForCreateTicket(lojaId);
+        }
+
+        async function loadPracasForCreateTicket(lojaId) {
+            try {
+                const pracas = await apiFetch('/api/v1/lojas/' + encodeURIComponent(lojaId) + '/pracas');
+                createTicketPracasList.textContent = '';
+
+                if (!pracas || pracas.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.style.cssText = 'color: var(--text-muted); text-align: center; padding: 16px;';
+                    empty.textContent = 'Nenhuma praça ativa nesta loja.';
+                    createTicketPracasList.appendChild(empty);
+                    return;
+                }
+
+                pracas.forEach(praca => {
+                    if (!praca.ativa) return;
+
+                    const label = document.createElement('label');
+                    label.style.cssText = 'display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 6px; cursor: pointer; transition: border-color 0.2s;';
+                    label.addEventListener('mouseenter', () => label.style.borderColor = 'var(--primary)');
+                    label.addEventListener('mouseleave', () => label.style.borderColor = 'var(--input-border)');
+
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.value = praca.id;
+                    checkbox.style.cssText = 'width: 18px; height: 18px; accent-color: var(--primary);';
+                    checkbox.addEventListener('change', (e) => {
+                        if (e.target.checked) {
+                            createTicketSelectedPracas.add(praca.id);
+                        } else {
+                            createTicketSelectedPracas.delete(praca.id);
+                        }
+                        btnCreateTicketSubmit.disabled = createTicketSelectedPracas.size === 0;
+                        createTicketPracasError.style.display = 'none';
+                    });
+
+                    const span = document.createElement('span');
+                    span.textContent = praca.nome;
+                    span.style.cssText = 'font-size: 0.9rem; color: var(--text-color);';
+
+                    label.appendChild(checkbox);
+                    label.appendChild(span);
+                    createTicketPracasList.appendChild(label);
+                });
+            } catch (error) {
+                createTicketPracasList.textContent = '';
+                const errorEl = document.createElement('div');
+                errorEl.style.cssText = 'color: var(--danger); text-align: center; padding: 16px;';
+                errorEl.textContent = 'Falha ao carregar praças. Tente novamente.';
+                createTicketPracasList.appendChild(errorEl);
+            }
+        }
+
+        function closeCreateTicketModal() {
+            createTicketModalOverlay.classList.remove('visible');
+            createTicketLoading.style.display = 'none';
+            createTicketError.style.display = 'none';
+            createTicketContent.style.display = 'block';
+            createTicketSelectedPracas.clear();
+            createTicketCurrentLojaId = null;
+        }
+
+        async function doCreateTicket() {
+            if (createTicketSelectedPracas.size === 0) {
+                createTicketPracasError.style.display = 'block';
+                return;
+            }
+
+            if (!createTicketCurrentLojaId) return;
+
+            setLoading(btnCreateTicketSubmit, true);
+            createTicketError.style.display = 'none';
+            createTicketPracasError.style.display = 'none';
+
+            try {
+                const response = await apiFetch('/api/v1/lojas/' + encodeURIComponent(createTicketCurrentLojaId) + '/tickets', {
+                    method: 'POST',
+                    body: JSON.stringify({ praca_ids: Array.from(createTicketSelectedPracas) }),
+                });
+
+                showToast('Ticket criado com sucesso: ' + response.numero_senha, 'success');
+                closeCreateTicketModal();
+
+                // Atualizar listagem se estiver na aba tickets com a mesma loja selecionada
+                const currentLojaId = ticketsLojaSelect.value;
+                if (currentLojaId === createTicketCurrentLojaId) {
+                    loadTickets(currentLojaId);
+                }
+            } catch (error) {
+                createTicketError.textContent = 'Falha ao criar ticket. Tente novamente.';
+                createTicketError.style.display = 'block';
+            } finally {
+                setLoading(btnCreateTicketSubmit, false);
+            }
+        }
+
+        // ============================
+        // Ticket Detail Modal Actions
+        // ============================
+        let currentTicketId = null;
+        let currentTicketPracas = [];
+
+        /**
+         * Verifica se o usuário pode operar tickets (chamar, rechamar, retirar).
+         * Backend exige: papel ADMIN (global ou escopado na loja) OU permissão ticket.operar
+         * (com vínculo em usuario_pracas). Frontend verifica condição básica; backend valida escopo.
+         */
+        function podeOperarTicket() {
+            return temPapel('ADMIN') || temPermissao('ticket.operar');
+        }
+
+        function buildTicketActions(ticket, pracas) {
+            modalActionsList.textContent = '';
+            modalActionsSection.style.display = 'none';
+
+            const hasTicketGerenciar = temPermissao('ticket.gerenciar');
+            const canOperar = podeOperarTicket();
+
+            // Se ticket não está ABERTO, não exibe NENHUMA ação operacional
+            // (Cancelar também só existe para ABERTO)
+            const ticketAberto = ticket.status === 'ABERTO';
+
+            // Botão Cancelar - apenas se ticket ABERTO e tem ticket.gerenciar
+            if (ticketAberto && hasTicketGerenciar) {
+                const btnCancelar = createActionButton('Cancelar ticket', 'btn-danger', async () => {
+                    if (!confirm('Tem certeza que deseja cancelar este ticket? Esta ação não pode ser desfeita.')) return;
+                    await doCancelTicket(ticket.id);
+                });
+                modalActionsList.appendChild(btnCancelar);
+            }
+
+            // Botões por praça - ações operacionais exigem permissão de operação E ticket ABERTO
+            if (ticketAberto && canOperar) {
+                pracas.forEach(praca => {
+                    const pracaStatus = praca.status;
+                    const pracaId = praca.id;
+                    const ticketPracaId = praca.ticket_praca_id || praca.id;
+
+                    if (pracaStatus === 'PENDENTE') {
+                        const btnChamar = createActionButton('Chamar na ' + praca.praca_nome, 'btn-primary', async () => {
+                            await doTicketPronto(ticket.id, pracaId, ticketPracaId);
+                        });
+                        modalActionsList.appendChild(btnChamar);
+                    } else if (pracaStatus === 'CHAMADO') {
+                        const btnRechamar = createActionButton('Rechamar na ' + praca.praca_nome, 'btn-primary', async () => {
+                            await doTicketRechamar(ticket.id, pracaId, ticketPracaId);
+                        });
+                        modalActionsList.appendChild(btnRechamar);
+
+                        const btnRetirar = createActionButton('Retirar na ' + praca.praca_nome, 'btn-primary', async () => {
+                            await doTicketRetirar(ticket.id, pracaId, ticketPracaId);
+                        });
+                        modalActionsList.appendChild(btnRetirar);
+                    }
+                });
+            }
+
+            if (modalActionsList.children.length > 0) {
+                modalActionsSection.style.display = 'block';
+            }
+        }
+
+        function createActionButton(text, className, onClick) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = text;
+            btn.className = 'btn ' + className;
+            btn.style.cssText = 'width: 100%;';
+            btn.addEventListener('click', onClick);
+            return btn;
+        }
+
+        async function doTicketPronto(ticketId, pracaId, ticketPracaId) {
+            const btn = event.target.closest('button');
+            setLoading(btn, true);
+            try {
+                await apiFetch('/api/v1/tickets/' + encodeURIComponent(ticketId) + '/pracas/' + encodeURIComponent(pracaId) + '/pronto', {
+                    method: 'POST',
+                });
+                showToast('Praça chamada com sucesso', 'success');
+                await refreshTicketModal(ticketId);
+                // Atualizar listagem
+                const currentLojaId = ticketsLojaSelect.value;
+                if (currentLojaId) loadTickets(currentLojaId);
+            } catch (error) {
+                // 403 já tratado no apiFetch com mensagem específica; mantém modal aberto
+            } finally {
+                setLoading(btn, false);
+            }
+        }
+
+        async function doTicketRechamar(ticketId, pracaId, ticketPracaId) {
+            const btn = event.target.closest('button');
+            setLoading(btn, true);
+            try {
+                await apiFetch('/api/v1/tickets/' + encodeURIComponent(ticketId) + '/pracas/' + encodeURIComponent(pracaId) + '/rechamar', {
+                    method: 'POST',
+                });
+                showToast('Praça rechamada com sucesso', 'success');
+                await refreshTicketModal(ticketId);
+                const currentLojaId = ticketsLojaSelect.value;
+                if (currentLojaId) loadTickets(currentLojaId);
+            } catch (error) {
+                // 403 já tratado no apiFetch com mensagem específica; mantém modal aberto
+            } finally {
+                setLoading(btn, false);
+            }
+        }
+
+        async function doTicketRetirar(ticketId, pracaId, ticketPracaId) {
+            const btn = event.target.closest('button');
+            setLoading(btn, true);
+            try {
+                await apiFetch('/api/v1/tickets/' + encodeURIComponent(ticketId) + '/pracas/' + encodeURIComponent(pracaId) + '/retirar', {
+                    method: 'POST',
+                });
+                showToast('Ticket retirado com sucesso', 'success');
+                await refreshTicketModal(ticketId);
+                const currentLojaId = ticketsLojaSelect.value;
+                if (currentLojaId) loadTickets(currentLojaId);
+            } catch (error) {
+                // 403 já tratado no apiFetch com mensagem específica; mantém modal aberto
+            } finally {
+                setLoading(btn, false);
+            }
+        }
+
+        async function doCancelTicket(ticketId) {
+            const btn = event.target.closest('button');
+            setLoading(btn, true);
+            try {
+                await apiFetch('/api/v1/tickets/' + encodeURIComponent(ticketId) + '/cancelar', {
+                    method: 'POST',
+                });
+                showToast('Ticket cancelado com sucesso', 'success');
+                closeTicketModal();
+                const currentLojaId = ticketsLojaSelect.value;
+                if (currentLojaId) loadTickets(currentLojaId);
+            } catch (error) {
+                // 403 já tratado no apiFetch com mensagem específica; mantém modal aberto
+            } finally {
+                setLoading(btn, false);
+            }
+        }
+
+        async function refreshTicketModal(ticketId) {
+            try {
+                const ticket = await apiFetch('/api/v1/tickets/' + encodeURIComponent(ticketId));
+                currentTicketPracas = ticket.pracas || [];
+                buildTicketActions(ticket, currentTicketPracas);
+            } catch (error) {
+                // Erro já tratado
+            }
+        }
+
+        // ============================
         // Event Listeners
         // ============================
         loginForm.addEventListener('submit', async (e) => {
@@ -2231,6 +2536,32 @@
         tabUsuarios.addEventListener('click', () => switchTab(tabUsuarios, 'sectionUsuarios'));
         tabPracas.addEventListener('click', () => switchTab(tabPracas, 'sectionPracas'));
         tabTickets.addEventListener('click', () => switchTab(tabTickets, 'sectionTickets'));
+
+        // Create ticket modal event listeners
+        btnNovoTicket.addEventListener('click', () => {
+            const lojaId = ticketsLojaSelect.value;
+            const lojaOption = ticketsLojaSelect.options[ticketsLojaSelect.selectedIndex];
+            const lojaNome = lojaOption ? lojaOption.textContent : 'Loja';
+            if (lojaId) {
+                openCreateTicketModal(lojaId, lojaNome);
+            }
+        });
+
+        btnCreateTicketCancel.addEventListener('click', closeCreateTicketModal);
+        btnCreateTicketModalClose.addEventListener('click', closeCreateTicketModal);
+        btnCreateTicketSubmit.addEventListener('click', doCreateTicket);
+
+        createTicketModalOverlay.addEventListener('click', (e) => {
+            if (e.target === createTicketModalOverlay) {
+                closeCreateTicketModal();
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && createTicketModalOverlay.classList.contains('visible')) {
+                closeCreateTicketModal();
+            }
+        });
 
         // ============================
         // Inicialização
@@ -2285,6 +2616,41 @@
                     <div class="modal-section">
                         <div class="modal-section-title">Praças</div>
                         <div id="modalPracasList" class="modal-pracas-list"></div>
+                    </div>
+                    <div class="modal-section" id="modalActionsSection" style="display: none;">
+                        <div class="modal-section-title">Ações</div>
+                        <div id="modalActionsList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de criação de ticket -->
+    <div id="createTicketModalOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="createTicketModalTitle">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="modal-title" id="createTicketModalTitle">Novo Ticket</div>
+                <button type="button" class="modal-close" id="btnCreateTicketModalClose" aria-label="Fechar modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="createTicketLoading" class="modal-loading" style="display: none;">
+                    <span class="loading"></span> Criando ticket...
+                </div>
+                <div id="createTicketError" class="modal-error" style="display: none;"></div>
+                <div id="createTicketContent" style="display: block;">
+                    <div class="modal-field">
+                        <div class="modal-field-label">Loja</div>
+                        <div class="modal-field-value normal" id="createTicketLojaNome">—</div>
+                    </div>
+                    <div class="modal-field">
+                        <div class="modal-field-label">Praças <span style="color: var(--danger);">*</span></div>
+                        <div id="createTicketPracasList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+                        <div id="createTicketPracasError" style="display: none; color: var(--danger); font-size: 0.85rem; margin-top: 4px;">Selecione pelo menos uma praça.</div>
+                    </div>
+                    <div style="display: flex; gap: 8px; margin-top: 16px; justify-content: flex-end;">
+                        <button type="button" class="btn" id="btnCreateTicketCancel" style="width: auto; background: var(--input-bg); border-color: var(--input-border); color: var(--text-color);">Cancelar</button>
+                        <button type="button" class="btn btn-primary" id="btnCreateTicketSubmit" style="width: auto;" disabled>Criar</button>
                     </div>
                 </div>
             </div>

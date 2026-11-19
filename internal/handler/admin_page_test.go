@@ -210,22 +210,18 @@ func TestAdminPage_NoCRUDFormsOrButtons(t *testing.T) {
 	formCount := strings.Count(body, "<form")
 	assert.Equal(t, 1, formCount, "Deve haver apenas o formulário de login")
 
-	// Verifica que não há botões de CRUD
-	assert.NotContains(t, body, "Criar")
+	// Verifica que não há botões de CRUD para recursos administrativos (empresas, lojas, usuários, praças)
+	// Os botões de ação de ticket (Criar, Chamar, Rechamar, Retirar, Cancelar) são permitidos na seção Tickets
 	assert.NotContains(t, body, "Editar")
 	assert.NotContains(t, body, "Excluir")
-	assert.NotContains(t, body, "Pronto")
-	assert.NotContains(t, body, "Rechamar")
-	assert.NotContains(t, body, "Retirar")
-	assert.NotContains(t, body, "Cancelar")
 
-	// Não deve haver chamadas de API para CRUD de recursos no JavaScript
+	// Não deve haver chamadas de API para CRUD de recursos administrativos no JavaScript
 	// O login usa POST para /api/v1/auth/login (autenticação, não CRUD)
 	// A listagem de empresas usa GET /api/v1/empresas (leitura, não CRUD)
 	// A listagem de lojas usa GET /api/v1/lojas (leitura, não CRUD)
 	// A listagem de usuários usa GET /api/v1/usuarios (leitura, não CRUD)
 	// A listagem de praças usa GET /api/v1/lojas/{loja_id}/pracas (leitura, não CRUD)
-	// Verifica que não há chamadas para endpoints de CRUD (POST/PUT/DELETE)
+	// Verifica que não há chamadas para endpoints de CRUD (POST/PUT/DELETE) de recursos administrativos
 	assert.NotContains(t, body, "POST.*/api/v1/empresas")
 	assert.NotContains(t, body, "PUT.*/api/v1/empresas")
 	assert.NotContains(t, body, "DELETE.*/api/v1/empresas")
@@ -239,7 +235,11 @@ func TestAdminPage_NoCRUDFormsOrButtons(t *testing.T) {
 	assert.NotContains(t, body, "PUT.*/api/v1/lojas/.*/pracas")
 	assert.NotContains(t, body, "DELETE.*/api/v1/lojas/.*/pracas")
 	assert.NotContains(t, body, "/api/v1/pracas")
-	assert.NotContains(t, body, "/api/v1/tickets")
+
+	// Endpoints de ticket são permitidos (operações de ticket)
+	assert.Contains(t, body, "/api/v1/tickets")
+	assert.Contains(t, body, "/api/v1/lojas/")
+	assert.Contains(t, body, "/tickets")
 
 	// Apenas GET /api/v1/me, GET /api/v1/empresas, GET /api/v1/lojas, GET /api/v1/usuarios e GET /api/v1/lojas/{loja_id}/pracas devem estar presentes para leitura
 	assert.Contains(t, body, "/api/v1/me")
@@ -568,4 +568,177 @@ func TestAdminPage_TicketsPaginationStateBehavior(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAdminPage_HasCreateTicketButton(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se o botão "Novo ticket" existe no HTML
+	assert.Contains(t, body, "id=\"btnNovoTicket\"")
+	assert.Contains(t, body, "Novo ticket")
+	assert.Contains(t, body, "btn-primary")
+}
+
+func TestAdminPage_HasCreateTicketModal(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se o modal de criação de ticket existe
+	assert.Contains(t, body, "id=\"createTicketModalOverlay\"")
+	assert.Contains(t, body, "id=\"createTicketModalTitle\"")
+	assert.Contains(t, body, "Novo Ticket")
+	assert.Contains(t, body, "id=\"createTicketPracasList\"")
+	assert.Contains(t, body, "id=\"createTicketPracasError\"")
+	assert.Contains(t, body, "Selecione pelo menos uma praça")
+	assert.Contains(t, body, "id=\"btnCreateTicketCancel\"")
+	assert.Contains(t, body, "id=\"btnCreateTicketSubmit\"")
+	assert.Contains(t, body, "Criar")
+}
+
+func TestAdminPage_HasTicketActionsSection(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se a seção de ações existe no modal de detalhes
+	assert.Contains(t, body, "id=\"modalActionsSection\"")
+	assert.Contains(t, body, "id=\"modalActionsList\"")
+	assert.Contains(t, body, "Ações")
+}
+
+func TestAdminPage_HasBuildTicketActionsFunction(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se a função buildTicketActions existe
+	assert.Contains(t, body, "function buildTicketActions")
+	assert.Contains(t, body, "modalActionsList.textContent")
+	assert.Contains(t, body, "modalActionsSection.style.display")
+}
+
+func TestAdminPage_HasCreateActionButtonFunction(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se a função createActionButton existe
+	assert.Contains(t, body, "function createActionButton")
+	assert.Contains(t, body, "document.createElement")
+	assert.Contains(t, body, "btn.className = 'btn ' + className")
+}
+
+func TestAdminPage_HasTicketActionHandlers(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se os handlers de ação de ticket existem
+	assert.Contains(t, body, "async function doTicketPronto")
+	assert.Contains(t, body, "async function doTicketRechamar")
+	assert.Contains(t, body, "async function doTicketRetirar")
+	assert.Contains(t, body, "async function doCancelTicket")
+	assert.Contains(t, body, "async function refreshTicketModal")
+}
+
+func TestAdminPage_HasCreateTicketHandlers(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica se os handlers de criação de ticket existem
+	assert.Contains(t, body, "function openCreateTicketModal")
+	assert.Contains(t, body, "async function loadPracasForCreateTicket")
+	assert.Contains(t, body, "function closeCreateTicketModal")
+	assert.Contains(t, body, "async function doCreateTicket")
+	assert.Contains(t, body, "createTicketSelectedPracas")
+	assert.Contains(t, body, "createTicketCurrentLojaId")
+}
+
+func TestAdminPage_ConditionalButtonRendering(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica lógica condicional de botões baseada em status e permissões
+	// Cancelar: ticket.gerenciar + ticket ABERTO
+	assert.Contains(t, body, "ticket.status === 'ABERTO'")
+	assert.Contains(t, body, "temPermissao('ticket.gerenciar')")
+	// Operações (Chamar/Rechamar/Retirar): papel ADMIN OU ticket.operar
+	assert.Contains(t, body, "pracaStatus === 'PENDENTE'")
+	assert.Contains(t, body, "pracaStatus === 'CHAMADO'")
+	assert.Contains(t, body, "function podeOperarTicket")
+	assert.Contains(t, body, "temPapel('ADMIN')")
+	assert.Contains(t, body, "temPermissao('ticket.operar')")
+	// Ações operacionais NÃO devem depender de praca.gerenciar
+	// (praca.gerenciar ainda pode aparecer para a seção de Praças, mas não em buildTicketActions)
+	// Verifica que buildTicketActions usa podeOperarTicket e não temPermissao('praca.gerenciar')
+	assert.Contains(t, body, "const canOperar = podeOperarTicket()")
+	assert.NotContains(t, body, "hasPracaGerenciar")
+
+	// Ticket não ABERTO (CANCELADO/FINALIZADO) não exibe ações operacionais
+	assert.Contains(t, body, "const ticketAberto = ticket.status === 'ABERTO'")
+	assert.Contains(t, body, "if (ticketAberto && hasTicketGerenciar)")
+	assert.Contains(t, body, "if (ticketAberto && canOperar)")
+}
+
+func TestAdminPage_EventListenersForNewElements(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica event listeners para os novos elementos
+	assert.Contains(t, body, "btnNovoTicket.addEventListener")
+	assert.Contains(t, body, "btnCreateTicketCancel.addEventListener")
+	assert.Contains(t, body, "btnCreateTicketModalClose.addEventListener")
+	assert.Contains(t, body, "btnCreateTicketSubmit.addEventListener")
+	assert.Contains(t, body, "createTicketModalOverlay.addEventListener")
 }

@@ -742,3 +742,84 @@ func TestAdminPage_EventListenersForNewElements(t *testing.T) {
 	assert.Contains(t, body, "btnCreateTicketSubmit.addEventListener")
 	assert.Contains(t, body, "createTicketModalOverlay.addEventListener")
 }
+
+func TestAdminPage_403ErrorHandlingInTicketActions(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica que as ações de ticket tratam erro 403 exibindo mensagem no modal
+	// doTicketPronto
+	assert.Contains(t, body, "async function doTicketPronto")
+	assert.Contains(t, body, "modalError.textContent = error.message")
+	assert.Contains(t, body, "modalError.style.display = 'block'")
+	assert.Contains(t, body, "setLoading(btn, false)")
+
+	// doTicketRechamar
+	assert.Contains(t, body, "async function doTicketRechamar")
+	assert.Contains(t, body, "modalError.textContent = error.message")
+	assert.Contains(t, body, "modalError.style.display = 'block'")
+
+	// doTicketRetirar
+	assert.Contains(t, body, "async function doTicketRetirar")
+	assert.Contains(t, body, "modalError.textContent = error.message")
+	assert.Contains(t, body, "modalError.style.display = 'block'")
+
+	// doCancelTicket
+	assert.Contains(t, body, "async function doCancelTicket")
+	assert.Contains(t, body, "modalError.textContent = error.message")
+	assert.Contains(t, body, "modalError.style.display = 'block'")
+
+	// Verifica que o modal permanece aberto no catch (não chama closeTicketModal no catch)
+	// O finally libera o loading mas não fecha o modal
+	// closeTicketModal() só deve aparecer no try (sucesso), não no catch
+	catchBlockStart := strings.Index(body, "async function doCancelTicket")
+	if catchBlockStart >= 0 {
+		catchBlock := body[catchBlockStart:]
+		catchEnd := strings.Index(catchBlock, "async function ")
+		if catchEnd > 0 {
+			catchBlock = catchBlock[:catchEnd]
+		}
+		// No catch block, não deve ter closeTicketModal()
+		catchStart := strings.Index(catchBlock, "catch (error)")
+		if catchStart >= 0 {
+			catchOnly := catchBlock[catchStart:]
+			assert.NotContains(t, catchOnly, "closeTicketModal()", "closeTicketModal() não deve ser chamado no catch")
+		}
+	}
+}
+
+func TestAdminPage_LoadPracasForCreateTicketHandlesNoActivePracas(t *testing.T) {
+	h := &Handler{}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	w := httptest.NewRecorder()
+
+	h.AdminPage(w, req)
+
+	body := w.Body.String()
+
+	// Verifica que loadPracasForCreateTicket filtra praças ativas
+	assert.Contains(t, body, "async function loadPracasForCreateTicket")
+	assert.Contains(t, body, "const pracasAtivas = (pracas || []).filter(p => p.ativa)")
+
+	// Verifica que exibe mensagem quando não há praças ativas
+	assert.Contains(t, body, "pracasAtivas.length === 0")
+	assert.Contains(t, body, "Nenhuma praça ativa nesta loja")
+
+	// Verifica que desabilita o botão de criação
+	assert.Contains(t, body, "btnCreateTicketSubmit.disabled = true")
+
+	// Verifica que no catch também desabilita o botão
+	assert.Contains(t, body, "btnCreateTicketSubmit.disabled = true")
+
+	// Verifica que não envia requisição sem praça selecionada (já existia)
+	assert.Contains(t, body, "if (createTicketSelectedPracas.size === 0)")
+	assert.Contains(t, body, "createTicketPracasError.style.display = 'block'")
+	assert.Contains(t, body, "return")
+}

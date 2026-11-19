@@ -2,7 +2,10 @@ package handler
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -11,8 +14,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog/log"
 )
+
+// errLojaNotFound distingue loja inexistente (404) de falha interna (500)
+// no builder unificado do painel público.
+var errLojaNotFound = errors.New("loja not found")
 
 // PublicoPracaResponse representa uma praça no painel público
 type PublicoPracaResponse struct {
@@ -33,8 +41,12 @@ type PublicoTicketPracaResponse struct {
 	RechamadoEm   *string   `json:"rechamado_em,omitempty"`
 }
 
-// PublicoPainelResponse representa o estado inicial do painel público
+// PublicoPainelResponse representa o estado do painel público.
+//
+// Seq é o ponto de corte do snapshot: eventos com seq <= Seq já estão
+// refletidos neste estado e devem ser descartados pelo cliente.
 type PublicoPainelResponse struct {
+	Seq    uint64                 `json:"seq"`
 	Loja   PublicoLojaResponse    `json:"loja"`
 	Pracas []PublicoPracaResponse `json:"pracas"`
 }
@@ -43,6 +55,58 @@ type PublicoPainelResponse struct {
 type PublicoLojaResponse struct {
 	ID   uuid.UUID `json:"id"`
 	Nome string    `json:"nome"`
+}
+
+// buildPainelSnapshot é o único builder do estado do painel público, usado
+// tanto pelo REST quanto pelo evento SSE "initial". Qualquer falha ao
+// carregar uma praça aborta o snapshot: nunca servimos estado parcial
+// silenciosamente.
+func (h *Handler) buildPainelSnapshot(ctx context.Context, lojaID uuid.UUID) (PublicoPainelResponse, error) {
+	loja, err := h.querier.GetLoja(ctx, lojaID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+			return PublicoPainelResponse{}, errLojaNotFound
+		}
+		return PublicoPainelResponse{}, err
+	}
+
+	pracas, err := h.querier.ListPracasByLoja(ctx, querier.ListPracasByLojaParams{
+		LojaID: lojaID,
+		Limit:  100,
+		Offset: 0,
+	})
+	if err != nil {
+		return PublicoPainelResponse{}, err
+	}
+
+	response := PublicoPainelResponse{
+		Loja: PublicoLojaResponse{
+			ID:   loja.ID,
+			Nome: loja.Nome,
+		},
+		Pracas: make([]PublicoPracaResponse, 0, len(pracas)),
+	}
+
+	for _, praca := range pracas {
+		if !praca.Ativa {
+			continue
+		}
+
+		tickets, err := h.getChamadosByPraca(ctx, praca.ID)
+		if err != nil {
+			return PublicoPainelResponse{}, fmt.Errorf("praca %s: %w", praca.ID, err)
+		}
+
+		response.Pracas = append(response.Pracas, PublicoPracaResponse{
+			ID:            praca.ID,
+			Nome:          praca.Nome,
+			Cor:           praca.Cor.String,
+			OrdemExibicao: praca.OrdemExibicao,
+			Tickets:       tickets,
+		})
+	}
+
+	return response, nil
 }
 
 // GetPublicoPainel retorna o estado inicial do painel público
@@ -54,67 +118,25 @@ func (h *Handler) GetPublicoPainel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get loja
-	loja, err := h.querier.GetLoja(r.Context(), lojaID)
+	snapshot, err := h.buildPainelSnapshot(r.Context(), lojaID)
 	if err != nil {
-		log.Debug().Err(err).Str("loja_id", lojaIDStr).Msg("Loja not found")
-		http.Error(w, "Loja not found", http.StatusNotFound)
+		if errors.Is(err, errLojaNotFound) {
+			log.Debug().Err(err).Str("loja_id", lojaIDStr).Msg("Loja not found")
+			http.Error(w, "Loja not found", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Str("loja_id", lojaIDStr).Msg("Failed to build public panel snapshot")
+		http.Error(w, "Failed to build panel", http.StatusInternalServerError)
 		return
 	}
 
-	// Get active pracas ordered by ordem_exibicao
-	pracas, err := h.querier.ListPracasByLoja(r.Context(), querier.ListPracasByLojaParams{
-		LojaID: lojaID,
-		Limit:  100,
-		Offset: 0,
-	})
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to list pracas")
-		http.Error(w, "Failed to list pracas", http.StatusInternalServerError)
-		return
-	}
-
-	// Filter only active pracas
-	activePracas := make([]querier.Praca, 0)
-	for _, p := range pracas {
-		if p.Ativa {
-			activePracas = append(activePracas, p)
-		}
-	}
-
-	// Build response
-	response := PublicoPainelResponse{
-		Loja: PublicoLojaResponse{
-			ID:   loja.ID,
-			Nome: loja.Nome,
-		},
-		Pracas: make([]PublicoPracaResponse, 0, len(activePracas)),
-	}
-
-	// For each praca, get tickets with status CHAMADO
-	for _, praca := range activePracas {
-		pracaResp := PublicoPracaResponse{
-			ID:            praca.ID,
-			Nome:          praca.Nome,
-			Cor:           praca.Cor.String,
-			OrdemExibicao: praca.OrdemExibicao,
-			Tickets:       make([]PublicoTicketPracaResponse, 0),
-		}
-
-		// Get tickets for this praca with status CHAMADO
-		// We need to query ticket_pracas with status CHAMADO for this praca
-		tickets, err := h.getChamadosByPraca(r.Context(), praca.ID)
-		if err != nil {
-			log.Error().Err(err).Str("praca_id", praca.ID.String()).Msg("Failed to get chamados for praca")
-			continue
-		}
-
-		pracaResp.Tickets = tickets
-		response.Pracas = append(response.Pracas, pracaResp)
-	}
+	snapshot.Seq = h.eventHub.CurrentSeq(lojaID)
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(response)
+	w.Header().Set("Cache-Control", "no-store")
+	if err := json.NewEncoder(w).Encode(snapshot); err != nil {
+		log.Error().Err(err).Msg("Failed to encode public panel snapshot")
+	}
 }
 
 // getChamadosByPraca busca tickets com status CHAMADO para uma praça
@@ -150,7 +172,12 @@ func (h *Handler) getChamadosByPraca(ctx context.Context, pracaID uuid.UUID) ([]
 	return result, nil
 }
 
-// StreamPublicoPainel faz streaming SSE do painel público
+// StreamPublicoPainel faz streaming SSE do painel público.
+//
+// Ordem crítica: AddClient -> CurrentSeq -> buildPainelSnapshot. Assim, todo
+// evento publicado durante a construção do snapshot tem seq <= snapshotSeq e
+// já está refletido no snapshot; o cliente descarta esses eventos e aplica
+// apenas os de seq > snapshotSeq.
 func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 	lojaIDStr := chi.URLParam(r, "loja_id")
 	lojaID, err := uuid.Parse(lojaIDStr)
@@ -160,8 +187,7 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Verify loja exists
-	_, err = h.querier.GetLoja(r.Context(), lojaID)
-	if err != nil {
+	if _, err := h.querier.GetLoja(r.Context(), lojaID); err != nil {
 		log.Debug().Err(err).Str("loja_id", lojaIDStr).Msg("Loja not found")
 		http.Error(w, "Loja not found", http.StatusNotFound)
 		return
@@ -173,28 +199,47 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	// CORS is handled by the global CORS middleware; do not set wildcard here.
 
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 		return
+	}
+
+	rc := http.NewResponseController(w)
+	// SSE é uma resposta longa: remove o deadline de escrita aplicado pelo
+	// http.Server (WriteTimeout global permanece inalterado para os demais
+	// endpoints). Sem isso, o stream é cortado no WriteTimeout.
+	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
+		log.Debug().Err(err).Msg("ResponseController does not support SetWriteDeadline")
 	}
 
 	// Add client to SSE hub
 	client := h.sseHub.AddClient(lojaID)
 	defer h.sseHub.RemoveClient(client)
 
-	// Send initial state
-	initialState, err := h.buildInitialState(r.Context(), lojaID)
+	// Ponto de corte do snapshot: capturado após assinar e antes das leituras.
+	snapshotSeq := h.eventHub.CurrentSeq(lojaID)
+
+	snapshot, err := h.buildPainelSnapshot(r.Context(), lojaID)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to build initial state")
-	} else {
-		eventData, err := events.InitialStateEvent(initialState)
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to encode initial state")
-		} else {
-			w.Write([]byte(eventData))
-			flusher.Flush()
-		}
+		// Sem snapshot não há convergência: encerra o stream para o
+		// EventSource reconectar em vez de continuar com estado obsoleto.
+		log.Error().Err(err).Str("loja_id", lojaID.String()).Msg("Failed to build initial state")
+		return
+	}
+	snapshot.Seq = snapshotSeq
+
+	eventData, err := events.InitialStateEvent(snapshotSeq, snapshot)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to encode initial state")
+		return
+	}
+	if _, err := w.Write([]byte(eventData)); err != nil {
+		log.Debug().Err(err).Msg("Failed to write initial state")
+		return
+	}
+	if err := rc.Flush(); err != nil {
+		log.Debug().Err(err).Msg("Failed to flush initial state")
+		return
 	}
 
 	// Heartbeat ticker
@@ -202,31 +247,42 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 	defer heartbeatTicker.Stop()
 
 	// Client disconnect detection
-	ctx := r.Context()
-	clientGone := ctx.Done()
+	clientGone := r.Context().Done()
 
 	for {
 		select {
 		case event := <-client.Channel:
-			// Canal fechado por Unsubscribe: encerra o stream em vez de girar.
+			// O hub nunca fecha o canal; o nil check é defensivo.
 			if event == nil {
 				return
 			}
-			client.LastEvent = time.Now()
+			client.Touch()
 			eventData, err := events.EventToSSE(event)
 			if err != nil {
 				log.Error().Err(err).Msg("Failed to encode event")
 				continue
 			}
-			w.Write([]byte(eventData))
-			flusher.Flush()
+			if _, err := w.Write([]byte(eventData)); err != nil {
+				log.Debug().Err(err).Msg("Failed to write event")
+				return
+			}
+			if err := rc.Flush(); err != nil {
+				log.Debug().Err(err).Msg("Failed to flush event")
+				return
+			}
 
 		case <-heartbeatTicker.C:
 			// Heartbeat também conta como atividade: sem isso, painéis ociosos
-			// seriam removidos pelo cleanupRoutine após 2 minutos.
-			client.LastEvent = time.Now()
-			w.Write([]byte(events.HeartbeatEvent()))
-			flusher.Flush()
+			// seriam removidos pelo cleanupRoutine.
+			client.Touch()
+			if _, err := w.Write([]byte(events.HeartbeatEvent())); err != nil {
+				log.Debug().Err(err).Msg("Failed to write heartbeat")
+				return
+			}
+			if err := rc.Flush(); err != nil {
+				log.Debug().Err(err).Msg("Failed to flush heartbeat")
+				return
+			}
 
 		case <-client.Done:
 			// Cliente removido pelo cleanupRoutine.
@@ -236,64 +292,4 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-}
-
-// buildInitialState constrói o estado inicial para o SSE
-func (h *Handler) buildInitialState(ctx context.Context, lojaID uuid.UUID) (interface{}, error) {
-	loja, err := h.querier.GetLoja(ctx, lojaID)
-	if err != nil {
-		return nil, err
-	}
-
-	pracas, err := h.querier.ListPracasByLoja(ctx, querier.ListPracasByLojaParams{
-		LojaID: lojaID,
-		Limit:  100,
-		Offset: 0,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	type initialPraca struct {
-		ID            uuid.UUID                    `json:"id"`
-		Nome          string                       `json:"nome"`
-		Cor           string                       `json:"cor"`
-		OrdemExibicao int32                        `json:"ordem_exibicao"`
-		Tickets       []PublicoTicketPracaResponse `json:"tickets"`
-	}
-
-	type initialState struct {
-		Loja   PublicoLojaResponse `json:"loja"`
-		Pracas []initialPraca      `json:"pracas"`
-	}
-
-	state := initialState{
-		Loja: PublicoLojaResponse{
-			ID:   loja.ID,
-			Nome: loja.Nome,
-		},
-		Pracas: make([]initialPraca, 0),
-	}
-
-	for _, praca := range pracas {
-		if !praca.Ativa {
-			continue
-		}
-
-		tickets, err := h.getChamadosByPraca(ctx, praca.ID)
-		if err != nil {
-			log.Error().Err(err).Str("praca_id", praca.ID.String()).Msg("Failed to get chamados for praca")
-			continue
-		}
-
-		state.Pracas = append(state.Pracas, initialPraca{
-			ID:            praca.ID,
-			Nome:          praca.Nome,
-			Cor:           praca.Cor.String,
-			OrdemExibicao: praca.OrdemExibicao,
-			Tickets:       tickets,
-		})
-	}
-
-	return state, nil
 }

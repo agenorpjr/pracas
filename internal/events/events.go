@@ -3,7 +3,9 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +28,11 @@ const (
 
 // Event representa um evento do sistema
 type Event struct {
+	// Seq é o número de sequência monotônico por loja. É atribuído pelo
+	// EventHub no momento da publicação, sempre após o commit da transação.
+	// O cliente descarta eventos com seq <= último seq aplicado e
+	// ressincroniza quando detecta um salto (gap).
+	Seq           uint64     `json:"seq"`
 	Evento        EventType  `json:"evento"`
 	LojaID        uuid.UUID  `json:"loja_id"`
 	TicketID      uuid.UUID  `json:"ticket_id"`
@@ -39,16 +46,23 @@ type Event struct {
 	Timestamp     time.Time  `json:"timestamp"`
 }
 
-// EventHub gerencia a distribuição de eventos por loja
+// EventHub gerencia a distribuição de eventos por loja.
+//
+// O contador de sequência é protegido pelo mesmo lock que serializa a
+// publicação, garantindo que o seq atribuído a um evento seja único e
+// crescente por loja, e que a cópia dos assinantes usada no fan-out seja
+// consistente com o seq atribuído.
 type EventHub struct {
 	mu          sync.RWMutex
 	subscribers map[uuid.UUID]map[chan *Event]bool
+	seq         map[uuid.UUID]uint64
 }
 
 // NewEventHub cria um novo hub de eventos
 func NewEventHub() *EventHub {
 	return &EventHub{
 		subscribers: make(map[uuid.UUID]map[chan *Event]bool),
+		seq:         make(map[uuid.UUID]uint64),
 	}
 }
 
@@ -65,32 +79,60 @@ func (h *EventHub) Subscribe(lojaID uuid.UUID) chan *Event {
 	return ch
 }
 
-// Unsubscribe remove um canal da lista de subscritores
+// Unsubscribe remove um canal da lista de subscritores.
+//
+// O canal NÃO é fechado aqui. Fechar o canal a partir do hub permitiria
+// "send on closed channel" em Publish. O encerramento do stream é sinalizado
+// exclusivamente por SSEClient.Done, fechado uma única vez por closeDone.
 func (h *EventHub) Unsubscribe(lojaID uuid.UUID, ch chan *Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	if subs, ok := h.subscribers[lojaID]; ok {
 		delete(subs, ch)
-		close(ch)
 		if len(subs) == 0 {
 			delete(h.subscribers, lojaID)
 		}
 	}
 }
 
-// Publish publica um evento para todos os subscritores de uma loja
-func (h *EventHub) Publish(lojaID uuid.UUID, event *Event) {
+// CurrentSeq retorna o último seq publicado para a loja.
+//
+// Usado pelo handler do stream para capturar o ponto de corte do snapshot:
+// todo evento com seq <= CurrentSeq já está refletido nas leituras feitas
+// depois desta chamada (commit -> publish -> leitura).
+func (h *EventHub) CurrentSeq(lojaID uuid.UUID) uint64 {
 	h.mu.RLock()
-	subs := h.subscribers[lojaID]
-	h.mu.RUnlock()
+	defer h.mu.RUnlock()
+	return h.seq[lojaID]
+}
 
-	for ch := range subs {
+// Publish publica um evento para todos os subscritores de uma loja.
+//
+// O seq é atribuído sob o lock do hub, junto com a cópia da lista de
+// assinantes. O fan-out itera a cópia fora do lock, de modo que
+// Subscribe/Unsubscribe concorrentes não corrompem a iteração.
+func (h *EventHub) Publish(lojaID uuid.UUID, event *Event) {
+	h.mu.Lock()
+	h.seq[lojaID]++
+	event.Seq = h.seq[lojaID]
+
+	subs := make([]chan *Event, 0, len(h.subscribers[lojaID]))
+	for ch := range h.subscribers[lojaID] {
+		subs = append(subs, ch)
+	}
+	h.mu.Unlock()
+
+	for _, ch := range subs {
 		select {
 		case ch <- event:
 		default:
-			// Canal cheio, descartar evento para não bloquear
-			log.Warn().Str("loja_id", lojaID.String()).Msg("Event channel full, dropping event")
+			// Canal cheio: descartar para não bloquear. O salto no seq
+			// permite ao cliente detectar o gap e ressincronizar.
+			log.Warn().
+				Str("loja_id", lojaID.String()).
+				Uint64("seq", event.Seq).
+				Msg("Event channel full, dropping event")
 		}
 	}
 }
@@ -113,39 +155,96 @@ func (h *EventHub) PublishEvent(lojaID, ticketID, ticketPracaID, pracaID uuid.UU
 	h.Publish(lojaID, event)
 }
 
-// SSEClient representa um cliente SSE conectado
+// SSEClient representa um cliente SSE conectado.
+//
+// lastEventNano é acessado atomicamente (escrita pelo handler do stream,
+// leitura pela rotina de cleanup). closeOnce garante que Done seja fechado
+// exatamente uma vez, mesmo com RemoveClient e cleanup concorrentes.
 type SSEClient struct {
-	LojaID    uuid.UUID
-	Channel   chan *Event
-	Done      chan struct{}
-	LastEvent time.Time
+	LojaID  uuid.UUID
+	Channel chan *Event
+	Done    chan struct{}
+
+	lastEventNano atomic.Int64
+	closeOnce     sync.Once
 }
+
+// Touch registra atividade do cliente (evento entregue ou heartbeat).
+func (c *SSEClient) Touch() {
+	c.lastEventNano.Store(time.Now().UnixNano())
+}
+
+// LastEvent retorna o instante da última atividade registrada.
+func (c *SSEClient) LastEvent() time.Time {
+	return time.Unix(0, c.lastEventNano.Load())
+}
+
+// closeDone fecha Done no máximo uma vez.
+func (c *SSEClient) closeDone() {
+	c.closeOnce.Do(func() { close(c.Done) })
+}
+
+// SSEHubOptions permite ajustar os intervalos do hub (usado em testes).
+// Valores zero recebem os defaults de produção.
+type SSEHubOptions struct {
+	CleanupInterval time.Duration
+	IdleTimeout     time.Duration
+}
+
+const (
+	defaultCleanupInterval = 30 * time.Second
+	defaultIdleTimeout     = 2 * time.Minute
+)
 
 // SSEHub gerencia conexões SSE ativas
 type SSEHub struct {
-	mu       sync.RWMutex
-	clients  map[uuid.UUID]map[*SSEClient]bool
-	eventHub *EventHub
+	mu              sync.RWMutex
+	clients         map[uuid.UUID]map[*SSEClient]bool
+	eventHub        *EventHub
+	cleanupInterval time.Duration
+	idleTimeout     time.Duration
+	stop            chan struct{}
+	stopOnce        sync.Once
 }
 
-// NewSSEHub cria um novo hub SSE
+// NewSSEHub cria um novo hub SSE com os intervalos padrão.
 func NewSSEHub(eventHub *EventHub) *SSEHub {
+	return NewSSEHubWithOptions(eventHub, SSEHubOptions{})
+}
+
+// NewSSEHubWithOptions cria um hub SSE com intervalos configuráveis.
+func NewSSEHubWithOptions(eventHub *EventHub, opts SSEHubOptions) *SSEHub {
+	if opts.CleanupInterval <= 0 {
+		opts.CleanupInterval = defaultCleanupInterval
+	}
+	if opts.IdleTimeout <= 0 {
+		opts.IdleTimeout = defaultIdleTimeout
+	}
+
 	hub := &SSEHub{
-		clients:  make(map[uuid.UUID]map[*SSEClient]bool),
-		eventHub: eventHub,
+		clients:         make(map[uuid.UUID]map[*SSEClient]bool),
+		eventHub:        eventHub,
+		cleanupInterval: opts.CleanupInterval,
+		idleTimeout:     opts.IdleTimeout,
+		stop:            make(chan struct{}),
 	}
 	go hub.cleanupRoutine()
 	return hub
 }
 
+// Close encerra a rotina de cleanup. Idempotente.
+func (h *SSEHub) Close() {
+	h.stopOnce.Do(func() { close(h.stop) })
+}
+
 // AddClient adiciona um novo cliente SSE
 func (h *SSEHub) AddClient(lojaID uuid.UUID) *SSEClient {
 	client := &SSEClient{
-		LojaID:    lojaID,
-		Channel:   h.eventHub.Subscribe(lojaID),
-		Done:      make(chan struct{}),
-		LastEvent: time.Now(),
+		LojaID:  lojaID,
+		Channel: h.eventHub.Subscribe(lojaID),
+		Done:    make(chan struct{}),
 	}
+	client.Touch()
 
 	h.mu.Lock()
 	if h.clients[lojaID] == nil {
@@ -157,43 +256,63 @@ func (h *SSEHub) AddClient(lojaID uuid.UUID) *SSEClient {
 	return client
 }
 
-// RemoveClient remove um cliente SSE
+// RemoveClient remove um cliente SSE. Idempotente.
 func (h *SSEHub) RemoveClient(client *SSEClient) {
+	h.removeClient(client)
+}
+
+// removeClient é o caminho único e idempotente de remoção, usado tanto pelo
+// handler do stream quanto pela rotina de cleanup. Não fecha o canal de
+// eventos (o hub nunca o fecha) e fecha Done no máximo uma vez.
+func (h *SSEHub) removeClient(client *SSEClient) {
 	h.mu.Lock()
 	if clients, ok := h.clients[client.LojaID]; ok {
-		delete(clients, client)
-		if len(clients) == 0 {
-			delete(h.clients, client.LojaID)
+		if _, exists := clients[client]; exists {
+			delete(clients, client)
+			if len(clients) == 0 {
+				delete(h.clients, client.LojaID)
+			}
 		}
 	}
 	h.mu.Unlock()
 
 	h.eventHub.Unsubscribe(client.LojaID, client.Channel)
-	close(client.Done)
+	client.closeDone()
 }
 
 // cleanupRoutine remove clientes inativos periodicamente
 func (h *SSEHub) cleanupRoutine() {
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(h.cleanupInterval)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		h.mu.Lock()
-		now := time.Now()
-		for lojaID, clients := range h.clients {
-			for client := range clients {
-				// Se o cliente não recebeu eventos por mais de 2 minutos, considerar desconectado
-				if now.Sub(client.LastEvent) > 2*time.Minute {
-					h.eventHub.Unsubscribe(lojaID, client.Channel)
-					close(client.Done)
-					delete(clients, client)
-				}
-			}
-			if len(clients) == 0 {
-				delete(h.clients, lojaID)
+	for {
+		select {
+		case <-h.stop:
+			return
+		case <-ticker.C:
+			h.cleanupIdle()
+		}
+	}
+}
+
+// cleanupIdle coleta os clientes ociosos sob RLock e os remove pelo caminho
+// idempotente, fora do lock.
+func (h *SSEHub) cleanupIdle() {
+	now := time.Now()
+
+	var idle []*SSEClient
+	h.mu.RLock()
+	for _, clients := range h.clients {
+		for client := range clients {
+			if now.Sub(client.LastEvent()) > h.idleTimeout {
+				idle = append(idle, client)
 			}
 		}
-		h.mu.Unlock()
+	}
+	h.mu.RUnlock()
+
+	for _, client := range idle {
+		h.removeClient(client)
 	}
 }
 
@@ -204,13 +323,14 @@ func (h *SSEHub) GetClientCount(lojaID uuid.UUID) int {
 	return len(h.clients[lojaID])
 }
 
-// EventToSSE converte um evento para formato SSE
+// EventToSSE converte um evento para formato SSE, incluindo o id de
+// sequência para que o cliente possa descartar duplicatas e detectar gaps.
 func EventToSSE(event *Event) (string, error) {
 	data, err := json.Marshal(event)
 	if err != nil {
 		return "", err
 	}
-	return "data: " + string(data) + "\n\n", nil
+	return "id: " + strconv.FormatUint(event.Seq, 10) + "\ndata: " + string(data) + "\n\n", nil
 }
 
 // HeartbeatEvent cria um evento de heartbeat
@@ -218,13 +338,16 @@ func HeartbeatEvent() string {
 	return ": heartbeat\n\n"
 }
 
-// InitialStateEvent cria um evento com o estado inicial
-func InitialStateEvent(data interface{}) (string, error) {
+// InitialStateEvent cria um evento com o estado inicial.
+//
+// O id do frame é o seq do snapshot: o cliente usa esse valor como ponto de
+// corte e descarta qualquer evento com seq <= snapshotSeq.
+func InitialStateEvent(seq uint64, data interface{}) (string, error) {
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		return "", err
 	}
-	return "event: initial\ndata: " + string(jsonData) + "\n\n", nil
+	return "id: " + strconv.FormatUint(seq, 10) + "\nevent: initial\ndata: " + string(jsonData) + "\n\n", nil
 }
 
 // ContextWithSSEClient adiciona o cliente SSE ao contexto

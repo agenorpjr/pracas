@@ -536,7 +536,8 @@
             lojaId: null,
             lojaNome: '',
             pracas: new Map(), // pracaId -> { info, tickets: Map<ticketPracaId, ticket> }
-            cancelledTickets: new Set(), // ticketIds cancelados nesta sessão
+            terminalTickets: new Set(), // ticketIds cancelados ou finalizados nesta sessão
+            lastSeq: 0, // último seq aplicado; eventos com seq <= lastSeq são descartados
             eventSource: null,
             isFullscreen: false
         };
@@ -645,20 +646,13 @@
             }
         }
 
-        // Criar card de ticket
-        function createTicketCard(ticket, pracaColor) {
-            const card = document.createElement('div');
-            card.className = 'ticket-card';
+        // Renderiza (ou re-renderiza) o conteúdo de um card de ticket.
+        // Usado tanto na criação quanto na atualização in-place (rechamada).
+        function renderTicketCard(card, ticket, pracaColor) {
             card.dataset.ticketPracaId = ticket.ticket_praca_id || ticket.ticketPracaID;
             // Necessário para remover todos os cards de um ticket cancelado.
             card.dataset.ticketId = ticket.ticket_id || ticket.ticketID || '';
             card.style.setProperty('--praca-color', pracaColor);
-
-            const isNew = ticket.isNew || false;
-            const isRecalled = ticket.isRecalled || false;
-
-            if (isNew) card.classList.add('new');
-            if (isRecalled) card.classList.add('recalled');
 
             // Suporta tanto snake_case (API/SSE) quanto camelCase (compatibilidade)
             const numeroSenha = ticket.numero_senha || ticket.numeroSenha || '—';
@@ -678,6 +672,16 @@
                     ${rechamadoEm ? `<div class="ticket-time">Rechamado: ${rechamadoEm}</div>` : ''}
                 </div>
             `;
+        }
+
+        // Criar card de ticket
+        function createTicketCard(ticket, pracaColor) {
+            const card = document.createElement('div');
+            card.className = 'ticket-card';
+            renderTicketCard(card, ticket, pracaColor);
+
+            if (ticket.isNew) card.classList.add('new');
+            if (ticket.isRecalled) card.classList.add('recalled');
 
             return card;
         }
@@ -698,6 +702,10 @@
                 // Atualizar dados existentes sem alterar contador
                 const existing = praca.tickets.get(ticketPracaId);
                 Object.assign(existing, ticket);
+                const existingCard = ticketsList.querySelector(`[data-ticket-praca-id="${ticketPracaId}"]`);
+                if (existingCard) {
+                    renderTicketCard(existingCard, existing, praca.info.cor || '#4a90d9');
+                }
                 syncPracaColumn(pracaId);
                 return;
             }
@@ -740,55 +748,91 @@
             });
         }
 
-        // Cancelamento de ticket: remove de todas as praças e memoriza o id
-        // para descartar PRACA_CHAMADA/RECHAMADA atrasados.
-        function cancelTicketEverywhere(ticketId) {
+        // Ticket terminal (cancelado ou finalizado): remove de todas as praças
+        // e memoriza o id para descartar PRACA_CHAMADA/RECHAMADA atrasados.
+        function markTicketTerminal(ticketId) {
             if (!ticketId) return;
-            state.cancelledTickets.add(ticketId);
+            state.terminalTickets.add(ticketId);
             removeTicketEverywhere(ticketId);
         }
 
-        // Remover ticket da praça
+        // Gap de sequência: o snapshot é a única autoridade. Fecha o stream
+        // atual e reconecta; o novo "initial" reconcilia o estado.
+        let resyncing = false;
+        function resyncFromSnapshot() {
+            if (resyncing) return;
+            resyncing = true;
+            console.warn('Gap de eventos detectado; ressincronizando via snapshot');
+            if (state.eventSource) {
+                state.eventSource.close();
+                state.eventSource = null;
+            }
+            state.lastSeq = 0;
+            connectSSE();
+            resyncing = false;
+        }
+
+        // Remover ticket da praça.
+        // O estado só é apagado se a entrada ainda for a mesma que iniciou a
+        // remoção: uma readição concorrente (snapshot/rechamada) não é perdida.
         function removeTicketFromPraca(pracaId, ticketPracaId) {
             const praca = state.pracas.get(pracaId);
             if (!praca) return;
 
-            const card = document.querySelector(`[data-ticket-praca-id="${ticketPracaId}"]`);
+            const removed = praca.tickets.get(ticketPracaId);
+            const ticketsList = document.getElementById(`tickets-${pracaId}`);
+            const card = ticketsList
+                ? ticketsList.querySelector(`[data-ticket-praca-id="${ticketPracaId}"]`)
+                : null;
+
             if (card) {
                 card.classList.add('removing');
                 setTimeout(() => {
                     card.remove();
-                    praca.tickets.delete(ticketPracaId);
+                    if (praca.tickets.get(ticketPracaId) === removed) {
+                        praca.tickets.delete(ticketPracaId);
+                    }
                     syncPracaColumn(pracaId);
                 }, 500);
             } else {
                 // Se não encontrou o card no DOM, ainda assim limpa o estado
-                const hadTicket = praca.tickets.delete(ticketPracaId);
-                if (hadTicket) {
-                    syncPracaColumn(pracaId);
+                if (praca.tickets.get(ticketPracaId) === removed) {
+                    praca.tickets.delete(ticketPracaId);
                 }
+                syncPracaColumn(pracaId);
             }
         }
 
-        // Atualizar ticket (rechamada)
-        // Rechamada não incrementa contador nem duplica cartão
+        // Atualizar ticket (rechamada) in-place.
+        // Não remove e readiciona com timers independentes: isso permitia que
+        // o callback de remoção apagasse a entrada recém-adicionada.
         function updateTicketInPraca(pracaId, ticket) {
             const praca = state.pracas.get(pracaId);
             if (!praca) return;
 
             const ticketPracaId = ticket.ticket_praca_id || ticket.ticketPracaID;
             const existingTicket = praca.tickets.get(ticketPracaId);
-            if (existingTicket) {
-                // Marcar como rechamada para animação
-                ticket.isRecalled = true;
-                removeTicketFromPraca(pracaId, ticketPracaId);
-                // Pequeno delay para animação de saída
-                setTimeout(() => {
-                    addTicketToPraca(pracaId, ticket);
-                }, 100);
-            } else {
+            if (!existingTicket) {
                 addTicketToPraca(pracaId, ticket);
+                return;
             }
+
+            Object.assign(existingTicket, ticket);
+            existingTicket.isRecalled = true;
+
+            const ticketsList = document.getElementById(`tickets-${pracaId}`);
+            const card = ticketsList
+                ? ticketsList.querySelector(`[data-ticket-praca-id="${ticketPracaId}"]`)
+                : null;
+            if (!card) {
+                addTicketToPraca(pracaId, ticket);
+                return;
+            }
+
+            renderTicketCard(card, existingTicket, praca.info.cor || '#4a90d9');
+            card.classList.remove('new');
+            card.classList.add('recalled');
+            setTimeout(() => card.classList.remove('recalled'), 2000);
         }
 
         // Formatar timestamp para HH:MM:SS
@@ -828,6 +872,7 @@
                 }
                 const data = await response.json();
 
+                state.lastSeq = Number(data.seq) || 0;
                 state.lojaNome = data.loja.nome;
                 lojaNomeEl.textContent = state.lojaNome;
                 document.title = `Painel - ${state.lojaNome}`;
@@ -878,19 +923,34 @@
                 }
             }
 
+            // Remove praças ausentes do snapshot (desativadas/removidas).
+            for (const pracaId of Array.from(state.pracas.keys())) {
+                if (!snapshot.has(pracaId)) {
+                    state.pracas.delete(pracaId);
+                    const column = document.querySelector(`.praca-column[data-praca-id="${pracaId}"]`);
+                    if (column) column.remove();
+                }
+            }
+
             // Adiciona/atualiza o que está no snapshot.
             for (const praca of data.pracas) {
                 if (!state.pracas.has(praca.id)) {
                     state.pracas.set(praca.id, { info: praca, tickets: new Map() });
                     createPracaColumn(praca);
+                } else {
+                    state.pracas.get(praca.id).info = praca;
                 }
                 for (const ticket of (praca.tickets || [])) {
                     addTicketToPraca(praca.id, ticket);
                 }
             }
 
-            // Snapshot é autoritativo: limpa a memória de cancelados.
-            state.cancelledTickets.clear();
+            // Snapshot é autoritativo: limpa a memória de tickets terminais e
+            // fixa o ponto de corte de sequência.
+            state.terminalTickets.clear();
+            if (typeof data.seq === 'number') {
+                state.lastSeq = data.seq;
+            }
         }
 
         // Conectar SSE
@@ -937,21 +997,36 @@
         function handleEvent(event) {
             console.log('Evento recebido:', event.evento, event);
 
-            // Cancelamento é por ticket: tratado antes da guarda de praca_id,
-            // pois neste contrato praca_id vem zerado.
-            if (event.evento === 'TICKET_CANCELADO') {
-                cancelTicketEverywhere(event.ticket_id);
+            // Ordenação por seq: descarta duplicados/atrasados e detecta gaps.
+            const seq = Number(event.seq) || 0;
+            if (seq > 0) {
+                if (seq <= state.lastSeq) {
+                    // Duplicado ou fora de ordem: já refletido no estado.
+                    return;
+                }
+                if (seq > state.lastSeq + 1) {
+                    // Gap: perdemos eventos (canal cheio ou reconexão parcial).
+                    resyncFromSnapshot();
+                    return;
+                }
+                state.lastSeq = seq;
+            }
+
+            // Cancelamento e finalização são terminais por ticket: tratados
+            // antes da guarda de praca_id, pois o cancelamento chega com
+            // praca_id zerado.
+            if (event.evento === 'TICKET_CANCELADO' || event.evento === 'TICKET_FINALIZADO') {
+                markTicketTerminal(event.ticket_id);
                 return;
             }
 
-            // Evento atrasado de ticket já cancelado: descartar.
-            if (event.ticket_id && state.cancelledTickets.has(event.ticket_id)) {
+            // Evento atrasado de ticket já terminal: descartar.
+            if (event.ticket_id && state.terminalTickets.has(event.ticket_id)) {
                 return;
             }
 
             const pracaId = event.praca_id;
             if (!pracaId || pracaId === '00000000-0000-0000-0000-000000000000') {
-                // Evento de ticket finalizado (sem praça específica)
                 return;
             }
 
@@ -979,12 +1054,6 @@
 
                 case 'PRACA_RETIRADA':
                     removeTicketFromPraca(pracaId, event.ticket_praca_id);
-                    break;
-
-                case 'TICKET_FINALIZADO':
-                    // Ticket finalizado: as praças já foram retiradas. Remoção
-                    // defensiva por ticket_id caso alguma tenha sobrado.
-                    removeTicketEverywhere(event.ticket_id);
                     break;
             }
         }

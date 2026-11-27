@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: 'Poppins';
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('https://fonts.gstatic.com/s/poppins/v21/pxiEyp8kv8JHgFVrJJfecg.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Open Sans';
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('https://fonts.gstatic.com/s/opensans/v40/memSYaGs126MiZpBA-UvWbX2vVnXBbObj2OVZyOOSr4dVJWUgsjZ0B4gaVQUwaE.woff2') format('woff2');
+}
+
+:root {
+  /* IntelliGate Identity Tokens */
+  --color-bg: #F7FAFC;
+  --color-surface: #FFFFFF;
+  --color-text-primary: #07121F;
+  --color-text-secondary: #526174;
+  --color-border: #E2E8F0;
+  --color-btn-primary: #FFC61A;
+  --color-btn-primary-text: #07121F;
+  --color-btn-primary-hover: #FFB300;
+  --color-btn-primary-active: #E6A800;
+  --color-focus-ring: #FFC61A;
+  --color-error: #DC2626;
+  --color-error-bg: #FEF2F2;
+  --color-error-text: #991B1B;
+  --color-success: #059669;
+  --color-success-bg: #D1FAE5;
+  --color-success-text: #065F46;
+
+  --font-heading: 'Poppins', system-ui, sans-serif;
+  --font-ui: 'Open Sans', system-ui, sans-serif;
+
+  --radius-sm: 12px;
+  --radius: 16px;
+  --radius-lg: 20px;
+
+  --shadow-sm: 0 1px 2px 0 rgb(7 18 31 / 0.04);
+  --shadow: 0 4px 12px -2px rgb(7 18 31 / 0.08), 0 2px 4px -2px rgb(7 18 31 / 0.04);
+  --shadow-md: 0 12px 24px -4px rgb(7 18 31 / 0.1), 0 4px 8px -4px rgb(7 18 31 / 0.05);
+
+  --transition-fast: 150ms ease;
+  --transition: 200ms ease;
+}
+
+@theme inline {
+  --color-background: var(--color-bg);
+  --color-foreground: var(--color-text-primary);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-text-primary);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-text-primary);
+  --color-primary: var(--color-btn-primary);
+  --color-primary-foreground: var(--color-btn-primary-text);
+  --color-secondary: var(--color-bg);
+  --color-secondary-foreground: var(--color-text-primary);
+  --color-muted: var(--color-bg);
+  --color-muted-foreground: var(--color-text-secondary);
+  --color-accent: var(--color-btn-primary);
+  --color-accent-foreground: var(--color-btn-primary-text);
+  --color-destructive: var(--color-error);
+  --color-destructive-foreground: var(--color-surface);
+  --color-border: var(--color-border);
+  --color-input: var(--color-border);
+  --color-ring: var(--color-focus-ring);
+  --font-sans: var(--font-ui);
+  --font-heading: var(--font-heading);
+  --radius-sm: var(--radius-sm);
+  --radius: var(--radius);
+  --radius-lg: var(--radius-lg);
+}
+
+* {
+  border-color: var(--color-border);
+}
+
+html {
+  font-family: var(--font-ui);
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  line-height: 1.2;
+}
+
+/* Focus visible global */
+:focus-visible {
+  outline: none;
+  ring: 2px;
+  ring-color: var(--color-focus-ring);
+  ring-offset: 2px;
+  ring-offset-color: var(--color-surface);
+}
+
+/* Utility classes */
+.text-heading { font-family: var(--font-heading); }
+.text-ui { font-family: var(--font-ui); }
+.bg-surface { background-color: var(--color-surface); }
+.text-primary { color: var(--color-text-primary); }
+.text-secondary { color: var(--color-text-secondary); }
+.border-default { border-color: var(--color-border); }
+.btn-primary {
+  background-color: var(--color-btn-primary);
+  color: var(--color-btn-primary-text);
+  transition: background-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+.btn-primary:hover { background-color: var(--color-btn-primary-hover); }
+.btn-primary:active { background-color: var(--color-btn-primary-active); transform: scale(0.98); }
+.btn-primary:focus-visible {
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+}
+.shadow-soft { box-shadow: var(--shadow); }
+.shadow-soft-md { box-shadow: var(--shadow-md); }
+.rounded-soft { border-radius: var(--radius); }
+.rounded-soft-lg { border-radius: var(--radius-lg); }
+
+/* Animations */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slide-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fade-in 200ms ease-out;
+}
+
+.animate-slide-down {
+  animation: slide-down 250ms ease-out;
+}

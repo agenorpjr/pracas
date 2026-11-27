@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net/url"
+	"os"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/joho/godotenv"
 	"golang.org/x/crypto/bcrypt"
@@ -14,146 +18,118 @@ import (
 )
 
 func main() {
-	// Load .env file
 	_ = godotenv.Load()
-
 	cfg := config.Load()
+	if os.Getenv("DEV_SEED_ENABLED") != "true" || !cfg.IsDevelopment() {
+		log.Fatal("Refusing to run demo seed: set DEV_SEED_ENABLED=true and ENV=development")
+	}
+	dbURL, err := url.Parse(cfg.DatabaseURL)
+	if err != nil || (dbURL.Hostname() != "localhost" && dbURL.Hostname() != "127.0.0.1" && dbURL.Hostname() != "::1") {
+		log.Fatal("Refusing to run demo seed against a non-local database")
+	}
+	adminPassword := os.Getenv("DEV_SEED_ADMIN_PASSWORD")
+	if len(adminPassword) < 12 || len(adminPassword) > 72 {
+		log.Fatal("DEV_SEED_ADMIN_PASSWORD must contain 12 to 72 bytes")
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(adminPassword), bcrypt.DefaultCost)
+	if err != nil {
+		log.Fatalf("Failed to hash demo admin password: %v", err)
+	}
 
 	ctx := context.Background()
 	database, err := db.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+		log.Fatalf("Failed to connect to local development database: %v", err)
 	}
 	defer database.Close()
-
 	q := querier.New(database.Pool)
+	log.Println("Starting local demo seed...")
 
-	log.Println("Starting seed...")
-
-	// 1. Create or get empresa
-	empresaNome := "Chamada Praças Demo"
-	empresaCNPJ := "00.000.000/0001-00"
-
-	empresa, err := q.GetEmpresaByCNPJ(ctx, empresaCNPJ)
+	empresa, err := q.GetEmpresaByCNPJ(ctx, "00.000.000/0001-00")
+	if errors.Is(err, pgx.ErrNoRows) {
+		empresa, err = q.CreateEmpresa(ctx, querier.CreateEmpresaParams{Nome: "Chamada Praças Demo", Cnpj: "00.000.000/0001-00"})
+	}
 	if err != nil {
-		// Create empresa
-		empresa, err = q.CreateEmpresa(ctx, querier.CreateEmpresaParams{
-			Nome: empresaNome,
-			Cnpj: empresaCNPJ,
-		})
-		if err != nil {
-			log.Fatalf("Failed to create empresa: %v", err)
-		}
-		log.Printf("Created empresa: %s (ID: %s)", empresa.Nome, empresa.ID)
-	} else {
-		log.Printf("Empresa already exists: %s (ID: %s)", empresa.Nome, empresa.ID)
+		log.Fatalf("Failed to get or create demo company: %v", err)
+	}
+	if !empresa.Ativo {
+		log.Fatal("Demo company is inactive; refusing to change its state")
 	}
 
-	// 2. Create or get loja
-	lojaNome := "Loja Principal"
-	lojaCodigo := "LOJA01"
-
-	loja, err := q.GetLojaByCodigoAndEmpresa(ctx, querier.GetLojaByCodigoAndEmpresaParams{
-		EmpresaID: empresa.ID,
-		Codigo:    lojaCodigo,
-	})
+	loja, err := q.GetLojaByCodigoAndEmpresa(ctx, querier.GetLojaByCodigoAndEmpresaParams{EmpresaID: empresa.ID, Codigo: "LOJA01"})
+	if errors.Is(err, pgx.ErrNoRows) {
+		loja, err = q.CreateLoja(ctx, querier.CreateLojaParams{EmpresaID: empresa.ID, Nome: "Loja Principal", Codigo: "LOJA01"})
+	}
 	if err != nil {
-		// Create loja
-		loja, err = q.CreateLoja(ctx, querier.CreateLojaParams{
-			EmpresaID: empresa.ID,
-			Nome:      lojaNome,
-			Codigo:    lojaCodigo,
-		})
-		if err != nil {
-			log.Fatalf("Failed to create loja: %v", err)
-		}
-		log.Printf("Created loja: %s (ID: %s)", loja.Nome, loja.ID)
-	} else {
-		log.Printf("Loja already exists: %s (ID: %s)", loja.Nome, loja.ID)
+		log.Fatalf("Failed to get or create demo store: %v", err)
+	}
+	if !loja.Ativo {
+		log.Fatal("Demo store is inactive; refusing to change its state")
 	}
 
-	// 3. Create or get papel ADMIN
-	papelNome := "ADMIN"
-
-	papel, err := q.GetPapelByNome(ctx, querier.GetPapelByNomeParams{
-		EmpresaID: empresa.ID,
-		Nome:      papelNome,
-	})
-	if err != nil {
-		// Create papel
-		papel, err = q.CreatePapel(ctx, querier.CreatePapelParams{
-			EmpresaID: empresa.ID,
-			Nome:      papelNome,
-		})
-		if err != nil {
-			log.Fatalf("Failed to create papel: %v", err)
+	for _, nome := range []string{"Bebidas", "Cozinha"} {
+		praca, err := q.GetPracaByLojaAndNome(ctx, querier.GetPracaByLojaAndNomeParams{LojaID: loja.ID, Nome: nome})
+		if errors.Is(err, pgx.ErrNoRows) {
+			praca, err = q.CreatePraca(ctx, querier.CreatePracaParams{
+				LojaID: loja.ID, Nome: nome, Cor: pgtype.Text{String: "#4a90d9", Valid: true}, Ativa: true,
+			})
 		}
-		log.Printf("Created papel: %s (ID: %s)", papel.Nome, papel.ID)
-	} else {
-		log.Printf("Papel already exists: %s (ID: %s)", papel.Nome, papel.ID)
+		if err != nil {
+			log.Fatalf("Failed to get or create demo plaza %q: %v", nome, err)
+		}
+		if !praca.Ativa {
+			log.Fatalf("Demo plaza %q is inactive; refusing to change its state", nome)
+		}
 	}
 
-	// 4. Create or get usuario admin
-	adminEmail := "admin@chamadapracas.com"
-	adminNome := "Administrador"
-	adminSenha := "admin123"
+	papel, err := q.GetPapelByNome(ctx, querier.GetPapelByNomeParams{EmpresaID: empresa.ID, Nome: "ADMIN"})
+	if errors.Is(err, pgx.ErrNoRows) {
+		papel, err = q.CreatePapel(ctx, querier.CreatePapelParams{EmpresaID: empresa.ID, Nome: "ADMIN"})
+	}
+	if err != nil {
+		log.Fatalf("Failed to get or create demo admin role: %v", err)
+	}
 
+	const adminEmail = "admin@demo.chamada-pracas.local"
 	usuario, err := q.GetUsuarioByEmailOnly(ctx, adminEmail)
-	if err != nil {
-		// Hash password
-		senhaHash, err := bcrypt.GenerateFromPassword([]byte(adminSenha), bcrypt.DefaultCost)
-		if err != nil {
-			log.Fatalf("Failed to hash password: %v", err)
-		}
-
-		// Create usuario
+	if errors.Is(err, pgx.ErrNoRows) {
 		usuario, err = q.CreateUsuario(ctx, querier.CreateUsuarioParams{
 			EmpresaID: empresa.ID,
-			LojaID:    pgtype.UUID{Bytes: loja.ID, Valid: true},
-			Nome:      adminNome,
-			Email:     adminEmail,
-			SenhaHash: string(senhaHash),
+			Nome:      "Administrador Demo", Email: adminEmail, SenhaHash: string(passwordHash),
 		})
-		if err != nil {
-			log.Fatalf("Failed to create usuario: %v", err)
-		}
-		log.Printf("Created usuario: %s (ID: %s)", usuario.Nome, usuario.ID)
-	} else {
-		log.Printf("Usuario already exists: %s (ID: %s)", usuario.Nome, usuario.ID)
+	} else if err == nil && usuario.EmpresaID != empresa.ID {
+		log.Fatal("Demo admin email is already used by another company")
 	}
-
-	// 5. Associate usuario with papel ADMIN (scoped to this loja)
-	err = q.AddPapelScopedToUsuario(ctx, querier.AddPapelScopedToUsuarioParams{
+	if err != nil {
+		log.Fatalf("Failed to get or create demo admin: %v", err)
+	}
+	if usuario.LojaID.Valid {
+		log.Fatal("Demo admin account has a store restriction; refusing to change its scope")
+	}
+	if !usuario.Ativo {
+		log.Fatal("Demo admin account is inactive; refusing to change its state")
+	}
+	if err := q.UpdateUsuarioSenha(ctx, querier.UpdateUsuarioSenhaParams{ID: usuario.ID, EmpresaID: empresa.ID, SenhaHash: string(passwordHash)}); err != nil {
+		log.Fatalf("Failed to set demo admin password: %v", err)
+	}
+	if err := q.AddPapelGlobalToUsuario(ctx, querier.AddPapelGlobalToUsuarioParams{
 		UsuarioID: usuario.ID,
 		PapelID:   papel.ID,
-		LojaID:    pgtype.UUID{Bytes: loja.ID, Valid: true},
-	})
-	if err != nil {
-		log.Printf("Warning: failed to associate usuario with papel (may already exist): %v", err)
-	} else {
-		log.Printf("Associated usuario %s with papel %s", usuario.Nome, papel.Nome)
+	}); err != nil {
+		log.Fatalf("Failed to add global admin role to demo user: %v", err)
 	}
 
-	// 6. Associate papel ADMIN with all permissions
-	permissoes, err := q.ListPermissoes(ctx, querier.ListPermissoesParams{
-		Limit:  100,
-		Offset: 0,
-	})
+	permissoes, err := q.ListPermissoes(ctx, querier.ListPermissoesParams{Limit: 100, Offset: 0})
 	if err != nil {
-		log.Fatalf("Failed to list permissoes: %v", err)
+		log.Fatalf("Failed to list permissions: %v", err)
 	}
-
-	for _, perm := range permissoes {
-		err = q.AddPermissaoToPapel(ctx, querier.AddPermissaoToPapelParams{
-			PapelID:     papel.ID,
-			PermissaoID: perm.ID,
-		})
-		if err != nil {
-			log.Printf("Warning: failed to associate papel with permissao %s (may already exist): %v", perm.Chave, err)
-		} else {
-			log.Printf("Associated papel %s with permissao %s", papel.Nome, perm.Chave)
+	for _, permissao := range permissoes {
+		if err := q.AddPermissaoToPapel(ctx, querier.AddPermissaoToPapelParams{PapelID: papel.ID, PermissaoID: permissao.ID}); err != nil {
+			log.Fatalf("Failed to add permission %q to demo admin role: %v", permissao.Chave, err)
 		}
 	}
 
-	log.Println("Seed completed successfully!")
+	log.Printf("Demo data ready. Admin login: %s", adminEmail)
+	log.Printf("Demo store: %s (%s); plazas: Bebidas, Cozinha", loja.Nome, loja.Codigo)
+	log.Println("No tickets were created; create them in the Next.js tickets page.")
 }

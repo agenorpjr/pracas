@@ -1,0 +1,82 @@
+# Git
+.git
+.gitignore
+
+# Documentation
+*.md
+docs/
+plans/
+
+# Environment files (except example)
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Test outputs
+coverage/
+*.test
+*.out
+
+# Build artifacts
+bin/
+dist/
+build/
+*.exe
+
+# Node.js (web)
+web/node_modules/
+web/.next/
+web/out/
+web/*.log
+web/.turbo/
+
+# Go
+vendor/
+# go.mod and go.sum are needed for Docker builds
+
+# Docker
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Scripts
+scripts/
+*.sh
+
+# Nginx config
+nginx/
+
+# Migrations (copied via COPY in Dockerfile)
+migrations/
+
+# Backups
+backups/
+*.sql
+*.gz
+
+# Terraform/Infra
+*.tf
+*.tfstate
+*.tfvars
+.terraform/
+
+# Certificates
+*.pem
+*.crt
+*.key
+letsencrypt/

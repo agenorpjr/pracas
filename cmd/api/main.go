@@ -62,6 +62,7 @@ func main() {
 
 	// Initialize handler
 	h := handler.NewHandler(q, jwtManager, database.Pool)
+	h.SetLocation(cfg.Location())
 
 	// Create router
 	r := chi.NewRouter()
@@ -83,9 +84,6 @@ func main() {
 	// Admin page (no auth required - login page)
 	h.RegisterAdminRoutes(r)
 
-	// Public panel routes (no auth required)
-	h.RegisterPublicoRoutes(r)
-
 	// Protected routes
 	r.Group(func(r chi.Router) {
 		r.Use(auth.AuthMiddleware(jwtManager))
@@ -105,16 +103,26 @@ func main() {
 			r.Use(auth.RequirePermissao("loja.gerenciar"))
 			r.Post("/api/v1/lojas", h.CreateLoja)
 			r.Get("/api/v1/lojas", h.ListLojas)
+			r.Patch("/api/v1/lojas/{loja_id}", h.UpdateLoja)
+			r.Delete("/api/v1/lojas/{loja_id}", h.DeleteLoja)
 		})
 
 		// Usuario routes (require usuario.gerenciar)
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequirePermissao("usuario.gerenciar"))
 			r.Post("/api/v1/usuarios", h.CreateUsuario)
+			r.Post("/api/v1/usuarios/operadores", h.CreateOperador)
+			r.Post("/api/v1/usuarios/visualizadores", h.CreatePainelViewer)
+			r.Patch("/api/v1/usuarios/{usuario_id}", h.UpdateUsuarioAdmin)
 			r.Get("/api/v1/usuarios", h.ListUsuarios)
+			r.Get("/api/v1/me/lojas-gerenciaveis", h.ListLojasParaGerenciarUsuarios)
+			r.Get("/api/v1/lojas/{loja_id}/pracas-para-operador", h.ListPracasParaOperador)
 		})
 
-		// Praca routes (require praca.gerenciar)
+		// The loja context read supports both ticket and praça administration.
+		r.Get("/api/v1/lojas/{loja_id}", h.GetLoja)
+
+		// Praca write and detail routes (require praca.gerenciar)
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequirePermissao("praca.gerenciar"))
 			r.Post("/api/v1/lojas/{loja_id}/pracas", h.CreatePraca)
@@ -126,22 +134,32 @@ func main() {
 
 		// Ticket routes
 		r.Group(func(r chi.Router) {
-			// Create and list tickets (require ticket.gerenciar)
+			// Ticket creation keeps its existing JWT permission gate.
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequirePermissao("ticket.gerenciar"))
 				r.Post("/api/v1/lojas/{loja_id}/tickets", h.CreateTicket)
-				r.Get("/api/v1/lojas/{loja_id}/tickets", h.ListTickets)
 			})
+			// Ticket administration listing checks current database grants in the handler.
+			r.Get("/api/v1/lojas/{loja_id}/tickets", h.ListTickets)
 
-			// Get ticket (any authenticated user in the same empresa)
+			// Get ticket checks current ticket.gerenciar grant and loja scope in the handler.
 			r.Get("/api/v1/tickets/{ticket_id}", h.GetTicket)
 
 			// Ticket operations (require ticket.operar with scope)
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequirePracaAccess(h.AuthSvc()))
+				r.Get("/api/v1/lojas/{loja_id}/pracas/{praca_id}/operacao", h.GetPracaOperacaoContext)
+				r.Get("/api/v1/lojas/{loja_id}/pracas/{praca_id}/tickets/{numero_senha}", h.LookupOpenTicketForPraca)
+				r.Post("/api/v1/lojas/{loja_id}/pracas/{praca_id}/tickets/{numero_senha}/chamar", h.CallTicketForPraca)
 				r.Post("/api/v1/tickets/{ticket_id}/pracas/{praca_id}/pronto", h.TicketPronto)
 				r.Post("/api/v1/tickets/{ticket_id}/pracas/{praca_id}/rechamar", h.TicketRechamar)
 				r.Post("/api/v1/tickets/{ticket_id}/pracas/{praca_id}/retirar", h.TicketRetirar)
+			})
+
+			// Ticket history (require ticket.operar with scope)
+			r.Group(func(r chi.Router) {
+				r.Use(auth.RequirePracaAccess(h.AuthSvc()))
+				r.Get("/api/v1/lojas/{loja_id}/pracas/{praca_id}/historico", h.GetTicketHistoryByPraca)
 			})
 
 			// Cancel ticket (require ticket.gerenciar)
@@ -150,6 +168,8 @@ func main() {
 				r.Post("/api/v1/tickets/{ticket_id}/cancelar", h.CancelTicket)
 			})
 		})
+		r.Get("/api/v1/me/pracas-operacionais", h.ListMinhasPracasOperacionais)
+		h.RegisterPublicoRoutes(r)
 	})
 
 	// Create server
@@ -175,6 +195,9 @@ func main() {
 	<-quit
 
 	log.Info().Msg("Shutting down server...")
+
+	// Encerra a rotina de cleanup do hub SSE antes de derrubar o servidor.
+	h.GetSSEHub().Close()
 
 	// Graceful shutdown with timeout
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

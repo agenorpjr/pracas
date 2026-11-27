@@ -228,6 +228,69 @@ func (q *Queries) GetNextSenhaNumber(ctx context.Context, arg GetNextSenhaNumber
 	return max_seq, err
 }
 
+const getOpenTicketForPracaByNumero = `-- name: GetOpenTicketForPracaByNumero :one
+SELECT
+    t.id, t.loja_id, t.numero_senha, t.status AS ticket_status,
+    tp.id AS ticket_praca_id, tp.praca_id, tp.status AS praca_status,
+    tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em,
+    p.nome AS praca_nome
+FROM tickets t
+JOIN ticket_pracas tp ON tp.ticket_id = t.id
+JOIN pracas p ON p.id = tp.praca_id
+WHERE t.loja_id = $1
+  AND t.data_referencia = $2
+  AND t.numero_senha = $3
+  AND t.status = 'ABERTO'
+  AND tp.praca_id = $4
+`
+
+type GetOpenTicketForPracaByNumeroParams struct {
+	LojaID         uuid.UUID   `json:"loja_id"`
+	DataReferencia pgtype.Date `json:"data_referencia"`
+	NumeroSenha    string      `json:"numero_senha"`
+	PracaID        uuid.UUID   `json:"praca_id"`
+}
+
+type GetOpenTicketForPracaByNumeroRow struct {
+	ID            uuid.UUID          `json:"id"`
+	LojaID        uuid.UUID          `json:"loja_id"`
+	NumeroSenha   string             `json:"numero_senha"`
+	TicketStatus  string             `json:"ticket_status"`
+	TicketPracaID uuid.UUID          `json:"ticket_praca_id"`
+	PracaID       uuid.UUID          `json:"praca_id"`
+	PracaStatus   string             `json:"praca_status"`
+	ProntoEm      pgtype.Timestamptz `json:"pronto_em"`
+	ChamadoEm     pgtype.Timestamptz `json:"chamado_em"`
+	RechamadoEm   pgtype.Timestamptz `json:"rechamado_em"`
+	RetiradoEm    pgtype.Timestamptz `json:"retirado_em"`
+	PracaNome     string             `json:"praca_nome"`
+}
+
+func (q *Queries) GetOpenTicketForPracaByNumero(ctx context.Context, arg GetOpenTicketForPracaByNumeroParams) (GetOpenTicketForPracaByNumeroRow, error) {
+	row := q.db.QueryRow(ctx, getOpenTicketForPracaByNumero,
+		arg.LojaID,
+		arg.DataReferencia,
+		arg.NumeroSenha,
+		arg.PracaID,
+	)
+	var i GetOpenTicketForPracaByNumeroRow
+	err := row.Scan(
+		&i.ID,
+		&i.LojaID,
+		&i.NumeroSenha,
+		&i.TicketStatus,
+		&i.TicketPracaID,
+		&i.PracaID,
+		&i.PracaStatus,
+		&i.ProntoEm,
+		&i.ChamadoEm,
+		&i.RechamadoEm,
+		&i.RetiradoEm,
+		&i.PracaNome,
+	)
+	return i, err
+}
+
 const getPracasByIds = `-- name: GetPracasByIds :many
 SELECT id, loja_id, nome, descricao, cor, ordem_exibicao, ativa, criado_em, atualizado_em
 FROM pracas
@@ -316,6 +379,76 @@ func (q *Queries) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (Ticket,
 		&i.FinalizadoEm,
 	)
 	return i, err
+}
+
+const getTicketHistoryByPraca = `-- name: GetTicketHistoryByPraca :many
+SELECT
+    tp.id, tp.ticket_id, tp.praca_id, tp.status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em, tp.atualizado_em,
+    t.numero_senha, t.data_referencia, t.status as ticket_status
+FROM ticket_pracas tp
+JOIN tickets t ON t.id = tp.ticket_id
+WHERE tp.praca_id = $1
+  AND tp.status IN ('CHAMADO', 'RETIRADO')
+  AND t.data_referencia >= $2
+  AND t.data_referencia <= $3
+ORDER BY tp.chamado_em DESC
+`
+
+type GetTicketHistoryByPracaParams struct {
+	PracaID          uuid.UUID   `json:"praca_id"`
+	DataReferencia   pgtype.Date `json:"data_referencia"`
+	DataReferencia_2 pgtype.Date `json:"data_referencia_2"`
+}
+
+type GetTicketHistoryByPracaRow struct {
+	ID             uuid.UUID          `json:"id"`
+	TicketID       uuid.UUID          `json:"ticket_id"`
+	PracaID        uuid.UUID          `json:"praca_id"`
+	Status         string             `json:"status"`
+	ProntoEm       pgtype.Timestamptz `json:"pronto_em"`
+	ChamadoEm      pgtype.Timestamptz `json:"chamado_em"`
+	RechamadoEm    pgtype.Timestamptz `json:"rechamado_em"`
+	RetiradoEm     pgtype.Timestamptz `json:"retirado_em"`
+	CriadoEm       time.Time          `json:"criado_em"`
+	AtualizadoEm   time.Time          `json:"atualizado_em"`
+	NumeroSenha    string             `json:"numero_senha"`
+	DataReferencia pgtype.Date        `json:"data_referencia"`
+	TicketStatus   string             `json:"ticket_status"`
+}
+
+// Histórico de tickets chamados em uma praça, com filtro de data
+func (q *Queries) GetTicketHistoryByPraca(ctx context.Context, arg GetTicketHistoryByPracaParams) ([]GetTicketHistoryByPracaRow, error) {
+	rows, err := q.db.Query(ctx, getTicketHistoryByPraca, arg.PracaID, arg.DataReferencia, arg.DataReferencia_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetTicketHistoryByPracaRow{}
+	for rows.Next() {
+		var i GetTicketHistoryByPracaRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TicketID,
+			&i.PracaID,
+			&i.Status,
+			&i.ProntoEm,
+			&i.ChamadoEm,
+			&i.RechamadoEm,
+			&i.RetiradoEm,
+			&i.CriadoEm,
+			&i.AtualizadoEm,
+			&i.NumeroSenha,
+			&i.DataReferencia,
+			&i.TicketStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getTicketPraca = `-- name: GetTicketPraca :one
@@ -522,7 +655,7 @@ const listTicketsByLoja = `-- name: ListTicketsByLoja :many
 SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
 FROM tickets
 WHERE loja_id = $1
-ORDER BY criado_em DESC
+ORDER BY criado_em DESC, id DESC
 LIMIT $2 OFFSET $3
 `
 

@@ -59,10 +59,7 @@ func TestRegisterAdminRoutes_RegistersRoute(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "CHAMADA PRAÇAS")
 }
 
-func TestPublicoRoutes_StillAccessible(t *testing.T) {
-	// This test verifies that the public panel routes are not affected
-	// by the addition of the admin route. We test the route registration
-	// pattern, not the full handler (which requires DB).
+func TestPanelRoutesRequireClaimsAndNoLegacyPage(t *testing.T) {
 
 	h := &Handler{}
 	r := chi.NewRouter()
@@ -77,12 +74,17 @@ func TestPublicoRoutes_StillAccessible(t *testing.T) {
 	r.ServeHTTP(wAdmin, reqAdmin)
 	assert.Equal(t, http.StatusOK, wAdmin.Code)
 
-	// Test publico page route (will 400 without valid UUID, but route exists)
-	reqPublico := httptest.NewRequest(http.MethodGet, "/publico/painel/invalid-uuid", nil)
-	wPublico := httptest.NewRecorder()
-	r.ServeHTTP(wPublico, reqPublico)
-	// Should not be 404 (route exists), should be 400 (invalid UUID)
-	assert.NotEqual(t, http.StatusNotFound, wPublico.Code)
+	// The legacy unauthenticated Go HTML panel no longer exists.
+	reqLegacy := httptest.NewRequest(http.MethodGet, "/publico/painel/00000000-0000-4000-8000-000000000001", nil)
+	wLegacy := httptest.NewRecorder()
+	r.ServeHTTP(wLegacy, reqLegacy)
+	assert.Equal(t, http.StatusNotFound, wLegacy.Code)
+
+	// The data API requires an authenticated request before resolving the store.
+	reqPanel := httptest.NewRequest(http.MethodGet, "/api/v1/publico/painel/00000000-0000-4000-8000-000000000001", nil)
+	wPanel := httptest.NewRecorder()
+	r.ServeHTTP(wPanel, reqPanel)
+	assert.Equal(t, http.StatusUnauthorized, wPanel.Code)
 }
 
 func TestAdminRoute_DoesNotRequireAuthMiddleware(t *testing.T) {

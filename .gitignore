@@ -1,0 +1,29 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Local artifacts that must never be committed
+cookies*.txt
+*.pem
+*.key
+*-key.pem
+*.log
+
+# Go
+bin/
+tmp/
+coverage.out
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+web/.turbo/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

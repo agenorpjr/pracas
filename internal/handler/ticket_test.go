@@ -32,6 +32,17 @@ type mockTicketQuerier struct {
 	praca                   *querier.Praca
 	err                     error
 	hasPermissao            bool
+	permissionRows          []querier.GetUsuarioPapeisWithPermissoesRow
+	permissionErr           error
+	usuarioOverride         *querier.Usuario
+	lojaErr                 error
+	ticketReadErr           error
+	ticketPracasReadErr     error
+	ticketPracaReadErr      error
+	lookupResult            *querier.GetOpenTicketForPracaByNumeroRow
+	lookupErr               error
+	lookupParams            querier.GetOpenTicketForPracaByNumeroParams
+	lookupCalls             int
 	allRetiradas            bool
 }
 
@@ -53,11 +64,17 @@ func (m *mockTicketQuerier) GetUsuarioByEmailOnly(ctx context.Context, email str
 }
 
 func (m *mockTicketQuerier) GetUsuarioPapeisWithPermissoes(ctx context.Context, usuarioID uuid.UUID) ([]querier.GetUsuarioPapeisWithPermissoesRow, error) {
+	if m.permissionErr != nil {
+		return nil, m.permissionErr
+	}
+	if m.permissionRows != nil {
+		return m.permissionRows, nil
+	}
 	if m.hasPermissao {
 		return []querier.GetUsuarioPapeisWithPermissoesRow{
-			{PapelNome: "ADMIN", PermissaoChave: "ticket.gerenciar"},
-			{PapelNome: "ADMIN", PermissaoChave: "ticket.operar"},
-			{PapelNome: "ADMIN", PermissaoChave: "loja.gerenciar"},
+			{PapelID: uuid.New(), PapelNome: "ADMIN", PermissaoChave: "ticket.gerenciar"},
+			{PapelID: uuid.New(), PapelNome: "ADMIN", PermissaoChave: "ticket.operar"},
+			{PapelID: uuid.New(), PapelNome: "ADMIN", PermissaoChave: "loja.gerenciar"},
 		}, nil
 	}
 	return []querier.GetUsuarioPapeisWithPermissoesRow{}, nil
@@ -66,6 +83,9 @@ func (m *mockTicketQuerier) GetUsuarioPapeisWithPermissoes(ctx context.Context, 
 func (m *mockTicketQuerier) GetUsuario(ctx context.Context, id uuid.UUID) (querier.Usuario, error) {
 	if m.err != nil {
 		return querier.Usuario{}, m.err
+	}
+	if m.usuarioOverride != nil {
+		return *m.usuarioOverride, nil
 	}
 	return querier.Usuario{
 		ID:           m.usuarioID,
@@ -81,6 +101,9 @@ func (m *mockTicketQuerier) GetUsuario(ctx context.Context, id uuid.UUID) (queri
 }
 
 func (m *mockTicketQuerier) GetLoja(ctx context.Context, id uuid.UUID) (querier.Loja, error) {
+	if m.lojaErr != nil {
+		return querier.Loja{}, m.lojaErr
+	}
 	if m.loja != nil && m.loja.ID == id {
 		return *m.loja, nil
 	}
@@ -99,6 +122,9 @@ func (m *mockTicketQuerier) GetLoja(ctx context.Context, id uuid.UUID) (querier.
 }
 
 func (m *mockTicketQuerier) GetPraca(ctx context.Context, id uuid.UUID) (querier.Praca, error) {
+	if m.ticketPracaReadErr != nil {
+		return querier.Praca{}, m.ticketPracaReadErr
+	}
 	if m.praca != nil && m.praca.ID == id {
 		return *m.praca, nil
 	}
@@ -137,6 +163,9 @@ func (m *mockTicketQuerier) CreateTicket(ctx context.Context, arg querier.Create
 }
 
 func (m *mockTicketQuerier) GetTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+	if m.ticketReadErr != nil {
+		return querier.Ticket{}, m.ticketReadErr
+	}
 	if m.ticket != nil && m.ticket.ID == id {
 		return *m.ticket, nil
 	}
@@ -160,6 +189,9 @@ func (m *mockTicketQuerier) GetTicketWithPracas(ctx context.Context, id uuid.UUI
 }
 
 func (m *mockTicketQuerier) ListTicketsByLoja(ctx context.Context, arg querier.ListTicketsByLojaParams) ([]querier.Ticket, error) {
+	if m.ticketReadErr != nil {
+		return nil, m.ticketReadErr
+	}
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -184,6 +216,18 @@ func (m *mockTicketQuerier) ListTicketsByLoja(ctx context.Context, arg querier.L
 	return all[start:end], nil
 }
 
+func (m *mockTicketQuerier) GetOpenTicketForPracaByNumero(ctx context.Context, arg querier.GetOpenTicketForPracaByNumeroParams) (querier.GetOpenTicketForPracaByNumeroRow, error) {
+	m.lookupCalls++
+	m.lookupParams = arg
+	if m.lookupErr != nil {
+		return querier.GetOpenTicketForPracaByNumeroRow{}, m.lookupErr
+	}
+	if m.lookupResult != nil {
+		return *m.lookupResult, nil
+	}
+	return querier.GetOpenTicketForPracaByNumeroRow{}, pgx.ErrNoRows
+}
+
 func (m *mockTicketQuerier) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
 	if m.err != nil {
 		return 0, m.err
@@ -202,6 +246,13 @@ func (m *mockTicketQuerier) ListTicketPracasByTicketIDs(ctx context.Context, tic
 		return m.ticketPracasByTicketIDs, nil
 	}
 	return []querier.ListTicketPracasByTicketIDsRow{}, nil
+}
+
+func (m *mockTicketQuerier) GetTicketHistoryByPraca(ctx context.Context, arg querier.GetTicketHistoryByPracaParams) ([]querier.GetTicketHistoryByPracaRow, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return nil, nil
 }
 
 func (m *mockTicketQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
@@ -266,6 +317,9 @@ func (m *mockTicketQuerier) GetTicketPraca(ctx context.Context, arg querier.GetT
 }
 
 func (m *mockTicketQuerier) ListTicketPracasByTicket(ctx context.Context, ticketID uuid.UUID) ([]querier.TicketPraca, error) {
+	if m.ticketPracasReadErr != nil {
+		return nil, m.ticketPracasReadErr
+	}
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -390,6 +444,13 @@ func (m *mockTicketQuerier) ListPracasByLoja(ctx context.Context, arg querier.Li
 	return []querier.Praca{}, nil
 }
 
+func (m *mockTicketQuerier) ListPracasAtivasByLoja(ctx context.Context, lojaID uuid.UUID) ([]querier.Praca, error) {
+	if m.praca != nil && m.praca.LojaID == lojaID && m.praca.Ativa {
+		return []querier.Praca{*m.praca}, nil
+	}
+	return nil, nil
+}
+
 func (m *mockTicketQuerier) UpdatePraca(ctx context.Context, arg querier.UpdatePracaParams) (querier.Praca, error) {
 	if m.err != nil {
 		return querier.Praca{}, m.err
@@ -419,7 +480,7 @@ func (m *mockTicketQuerier) CreateEmpresa(ctx context.Context, arg querier.Creat
 	return querier.Empresa{}, nil
 }
 func (m *mockTicketQuerier) GetEmpresa(ctx context.Context, id uuid.UUID) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+	return querier.Empresa{ID: id, Ativo: true}, nil
 }
 func (m *mockTicketQuerier) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (querier.Empresa, error) {
 	return querier.Empresa{}, nil
@@ -602,10 +663,11 @@ func TestCreateTicket_Success(t *testing.T) {
 	}
 
 	mockQ := &mockTicketQuerier{
-		empresaID: empresaID,
-		lojaID:    lojaID,
-		usuarioID: usuarioID,
-		praca:     praca,
+		empresaID:    empresaID,
+		lojaID:       lojaID,
+		usuarioID:    usuarioID,
+		praca:        praca,
+		hasPermissao: true,
 		loja: &querier.Loja{
 			ID:        lojaID,
 			EmpresaID: empresaID,
@@ -669,10 +731,11 @@ func TestCreateTicket_LojaFromOtherEmpresa_Returns404(t *testing.T) {
 	}
 
 	mockQ := &mockTicketQuerier{
-		empresaID: empresaID,
-		lojaID:    lojaID,
-		usuarioID: usuarioID,
-		praca:     praca,
+		empresaID:    empresaID,
+		lojaID:       lojaID,
+		usuarioID:    usuarioID,
+		praca:        praca,
+		hasPermissao: true,
 		loja: &querier.Loja{
 			ID:        lojaID,
 			EmpresaID: otherEmpresaID,
@@ -730,6 +793,7 @@ func TestGetTicket_Success(t *testing.T) {
 			Codigo:    "TEST001",
 			Ativo:     true,
 		},
+		hasPermissao: true,
 	}
 	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{})
@@ -786,6 +850,7 @@ func TestGetTicket_FromOtherEmpresa_Returns404(t *testing.T) {
 			Codigo:    "TEST001",
 			Ativo:     true,
 		},
+		hasPermissao: true,
 	}
 	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{})
@@ -1299,10 +1364,17 @@ func TestGenerateSenha(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		result := generateSenha(tt.input)
+		result, err := generateSenha(tt.input)
+		if err != nil {
+			t.Fatalf("generateSenha(%d) returned unexpected error: %v", tt.input, err)
+		}
 		if result != tt.expected {
 			t.Errorf("generateSenha(%d) = %s, want %s", tt.input, result, tt.expected)
 		}
+	}
+
+	if _, err := generateSenha(26 * 999); err == nil {
+		t.Error("generateSenha should fail when the daily limit is exceeded")
 	}
 }
 
@@ -1319,6 +1391,7 @@ func buildListTicketsMock(empresaID, lojaID, usuarioID uuid.UUID) *mockTicketQue
 			Codigo:    "TEST001",
 			Ativo:     true,
 		},
+		hasPermissao: true,
 	}
 }
 

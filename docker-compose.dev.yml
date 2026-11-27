@@ -1,0 +1,107 @@
+# Development stack with hot reload
+# Usage: docker compose -f docker-compose.dev.yml up -d --build
+#        docker compose -f docker-compose.dev.yml logs -f web
+#        docker compose -f docker-compose.dev.yml down -v
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8080:80"      # HTTP local
+      - "8443:443"     # HTTPS local (self-signed)
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d/local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certs:/etc/letsencrypt:ro
+    depends_on:
+      - api
+      - web
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api.dev
+    environment:
+      - DATABASE_URL=postgres://postgres:postgres@postgres:5432/chamada_pracas?sslmode=disable
+      - JWT_SECRET=local-dev-secret-change-in-production-min-64-chars
+      - API_PORT=8080
+      - API_HOST=0.0.0.0
+      - ENV=development
+      - APP_TIMEZONE=America/Sao_Paulo
+      - REDIS_URL=redis://redis:6379
+      - CORS_ALLOWED_ORIGINS=http://localhost:8080,http://localhost:3000,http://localhost:8081,https://localhost:8443
+      - LOG_LEVEL=debug
+      - LOG_FORMAT=console
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    volumes:
+      - .:/app
+      - /app/tmp
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile.dev
+    environment:
+      - BACKEND_URL=http://api:8080
+      - NEXT_PUBLIC_BACKEND_URL=http://localhost:8081
+      - NODE_ENV=development
+      - NEXT_TELEMETRY_DISABLED=1
+      - WATCHPACK_POLLING=true
+    depends_on:
+      - api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./web:/app
+      - /app/node_modules
+      - /app/.next
+    command: npm run dev
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=chamada_pracas
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+      - ./migrations:/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chamada_pracas"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    ports:
+      - "5434:5432"
+    command: >
+      -c shared_buffers=256MB
+      -c work_mem=16MB
+      -c max_connections=50
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_dev_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+volumes:
+  postgres_dev_data:
+  redis_dev_data:

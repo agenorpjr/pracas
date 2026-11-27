@@ -21,7 +21,7 @@ WHERE email = $1;
 -- name: ListUsuarios :many
 SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em
 FROM usuarios
-WHERE empresa_id = $1 AND ativo = true
+WHERE empresa_id = $1
 ORDER BY nome
 LIMIT $2 OFFSET $3;
 

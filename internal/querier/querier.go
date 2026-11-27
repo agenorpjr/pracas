@@ -51,6 +51,7 @@ type Querier interface {
 	GetLoja(ctx context.Context, id uuid.UUID) (Loja, error)
 	GetLojaByCodigoAndEmpresa(ctx context.Context, arg GetLojaByCodigoAndEmpresaParams) (Loja, error)
 	GetNextSenhaNumber(ctx context.Context, arg GetNextSenhaNumberParams) (interface{}, error)
+	GetOpenTicketForPracaByNumero(ctx context.Context, arg GetOpenTicketForPracaByNumeroParams) (GetOpenTicketForPracaByNumeroRow, error)
 	GetPapel(ctx context.Context, id uuid.UUID) (Papei, error)
 	GetPapelByNome(ctx context.Context, arg GetPapelByNomeParams) (Papei, error)
 	GetPermissao(ctx context.Context, id uuid.UUID) (Permisso, error)
@@ -64,6 +65,8 @@ type Querier interface {
 	// Adquire o lock da linha do ticket. Deve ser a primeira operação de qualquer
 	// transição de estado, antes de qualquer alteração em ticket_pracas.
 	GetTicketForUpdate(ctx context.Context, id uuid.UUID) (Ticket, error)
+	// Histórico de tickets chamados em uma praça, com filtro de data
+	GetTicketHistoryByPraca(ctx context.Context, arg GetTicketHistoryByPracaParams) ([]GetTicketHistoryByPracaRow, error)
 	GetTicketPraca(ctx context.Context, arg GetTicketPracaParams) (TicketPraca, error)
 	GetTicketWithPracas(ctx context.Context, id uuid.UUID) (GetTicketWithPracasRow, error)
 	GetUsuario(ctx context.Context, id uuid.UUID) (Usuario, error)
@@ -77,6 +80,7 @@ type Querier interface {
 	ListPapeisByUsuario(ctx context.Context, usuarioID uuid.UUID) ([]ListPapeisByUsuarioRow, error)
 	ListPermissoes(ctx context.Context, arg ListPermissoesParams) ([]Permisso, error)
 	ListPermissoesByPapel(ctx context.Context, papelID uuid.UUID) ([]Permisso, error)
+	ListPracasAtivasByLoja(ctx context.Context, lojaID uuid.UUID) ([]Praca, error)
 	ListPracasByLoja(ctx context.Context, arg ListPracasByLojaParams) ([]Praca, error)
 	ListPracasByUsuario(ctx context.Context, usuarioID uuid.UUID) ([]Praca, error)
 	ListTicketPracasByTicket(ctx context.Context, ticketID uuid.UUID) ([]TicketPraca, error)

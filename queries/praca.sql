@@ -20,6 +20,12 @@ WHERE loja_id = $1
 ORDER BY ordem_exibicao, nome
 LIMIT $2 OFFSET $3;
 
+-- name: ListPracasAtivasByLoja :many
+SELECT id, loja_id, nome, descricao, cor, ordem_exibicao, ativa, criado_em, atualizado_em
+FROM pracas
+WHERE loja_id = $1 AND ativa = true
+ORDER BY ordem_exibicao, nome;
+
 -- name: UpdatePraca :one
 UPDATE pracas
 SET nome = $3, descricao = $4, cor = $5, ordem_exibicao = $6, ativa = $7, atualizado_em = NOW()

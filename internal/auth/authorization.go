@@ -7,6 +7,7 @@ import (
 	"chamada-pracas/internal/querier"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog/log"
 )
 
@@ -19,6 +20,12 @@ var (
 	ErrSemVinculoPraca    = errors.New("sem vinculo explicito com a praca")
 	ErrEmpresaDiferente   = errors.New("usuario e praca pertencem a empresas diferentes")
 	ErrLojaRestricao      = errors.New("usuario restrito a outra loja")
+	ErrSemPermissaoPraca  = errors.New("sem permissao praca.gerenciar")
+	ErrLojaForaEscopo     = errors.New("loja fora do escopo autorizado")
+	ErrLojaNaoEncontrada  = errors.New("loja nao encontrada")
+	ErrSemPermissaoTicket = errors.New("sem permissao ticket.gerenciar")
+	ErrSemPermissaoLoja   = errors.New("sem permissao global loja.gerenciar")
+	ErrSemPermissaoPainel = errors.New("sem permissao para visualizar o painel")
 )
 
 // Nome do papel administrativo definido pelo sistema (seed)
@@ -47,6 +54,167 @@ type AuthorizationService struct {
 // NewAuthorizationService cria um novo serviço de autorização
 func NewAuthorizationService(q querier.Querier) *AuthorizationService {
 	return &AuthorizationService{q: q}
+}
+
+type permissionScopes struct {
+	any    bool
+	global bool
+	lojas  map[uuid.UUID]struct{}
+}
+
+func collectPermissionScopes(rows []querier.GetUsuarioPapeisWithPermissoesRow, permission string, excludeAdmin bool) permissionScopes {
+	scopes := permissionScopes{lojas: make(map[uuid.UUID]struct{})}
+	for _, row := range rows {
+		if row.PapelID == uuid.Nil || row.PermissaoChave != permission ||
+			(excludeAdmin && row.PapelNome == papelAdminNome) {
+			continue
+		}
+		scopes.any = true
+		if row.LojaID.Valid {
+			scopes.lojas[row.LojaID.Bytes] = struct{}{}
+		} else {
+			scopes.global = true
+		}
+	}
+	return scopes
+}
+
+func (s permissionScopes) appliesTo(lojaID uuid.UUID) bool {
+	if s.global {
+		return true
+	}
+	_, ok := s.lojas[lojaID]
+	return ok
+}
+
+// AuthorizePracaManagementLoja checks current praca.gerenciar grants for a loja.
+// Activity is deliberately not part of this read check.
+func (s *AuthorizationService) AuthorizePracaManagementLoja(ctx context.Context, usuarioID, lojaID uuid.UUID) (querier.Loja, error) {
+	return s.AuthorizeLojaRead(ctx, usuarioID, lojaID, "praca.gerenciar")
+}
+
+// AuthorizeGlobalPermission requires a company-wide grant for operations that
+// create resources without an existing store scope, such as creating a store.
+func (s *AuthorizationService) AuthorizeGlobalPermission(ctx context.Context, usuarioID uuid.UUID, permission string) error {
+	usuario, err := s.q.GetUsuario(ctx, usuarioID)
+	if err != nil {
+		return err
+	}
+	if !usuario.Ativo {
+		return ErrUsuarioInativo
+	}
+	empresa, err := s.q.GetEmpresa(ctx, usuario.EmpresaID)
+	if err != nil {
+		return err
+	}
+	if !empresa.Ativo {
+		return ErrEmpresaInativa
+	}
+	rows, err := s.q.GetUsuarioPapeisWithPermissoes(ctx, usuarioID)
+	if err != nil {
+		return err
+	}
+	if !collectPermissionScopes(rows, permission, false).global {
+		return ErrSemPermissaoLoja
+	}
+	return nil
+}
+
+// CheckTicketManagementPermission rejects users without any current administrative ticket grant
+// before a ticket ID is resolved, so this endpoint does not disclose whether arbitrary IDs exist.
+func (s *AuthorizationService) CheckTicketManagementPermission(ctx context.Context, usuarioID uuid.UUID) error {
+	usuario, err := s.q.GetUsuario(ctx, usuarioID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSemPermissaoTicket
+		}
+		return err
+	}
+	if !usuario.Ativo {
+		return ErrSemPermissaoTicket
+	}
+	rows, err := s.q.GetUsuarioPapeisWithPermissoes(ctx, usuarioID)
+	if err != nil {
+		return err
+	}
+	if !collectPermissionScopes(rows, "ticket.gerenciar", false).any {
+		return ErrSemPermissaoTicket
+	}
+	return nil
+}
+
+// AuthorizeLojaRead authorizes a read against current database grants and their loja scope.
+// The caller may supply more than one permission when the resource is shared by read flows.
+func (s *AuthorizationService) AuthorizeLojaRead(ctx context.Context, usuarioID, lojaID uuid.UUID, permissions ...string) (querier.Loja, error) {
+	usuario, err := s.q.GetUsuario(ctx, usuarioID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return querier.Loja{}, ErrSemPermissaoPraca
+		}
+		return querier.Loja{}, err
+	}
+	if !usuario.Ativo {
+		return querier.Loja{}, ErrSemPermissaoPraca
+	}
+
+	rows, err := s.q.GetUsuarioPapeisWithPermissoes(ctx, usuarioID)
+	if err != nil {
+		return querier.Loja{}, err
+	}
+	permission := permissionScopes{lojas: make(map[uuid.UUID]struct{})}
+	for _, key := range permissions {
+		current := collectPermissionScopes(rows, key, false)
+		permission.any = permission.any || current.any
+		permission.global = permission.global || current.global
+		for id := range current.lojas {
+			permission.lojas[id] = struct{}{}
+		}
+	}
+	if !permission.any {
+		if len(permissions) == 1 && permissions[0] == "ticket.gerenciar" {
+			return querier.Loja{}, ErrSemPermissaoTicket
+		}
+		return querier.Loja{}, ErrSemPermissaoPraca
+	}
+
+	loja, err := s.q.GetLoja(ctx, lojaID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return querier.Loja{}, ErrLojaNaoEncontrada
+		}
+		return querier.Loja{}, err
+	}
+	if loja.EmpresaID != usuario.EmpresaID ||
+		(usuario.LojaID.Valid && usuario.LojaID.Bytes != lojaID) ||
+		!permission.appliesTo(lojaID) {
+		return querier.Loja{}, ErrLojaForaEscopo
+	}
+	return loja, nil
+}
+
+// AuthorizePainelRead allows a store-scoped viewer, a store operator, or a
+// store manager to read the board. The viewer grant remains read-only; callers
+// with operation or management grants keep the board link used by their flow.
+func (s *AuthorizationService) AuthorizePainelRead(ctx context.Context, usuarioID, lojaID uuid.UUID) (querier.Loja, error) {
+	loja, err := s.AuthorizeLojaRead(ctx, usuarioID, lojaID,
+		"painel.visualizar", "ticket.operar", "ticket.gerenciar", "loja.gerenciar")
+	if err != nil {
+		if errors.Is(err, ErrSemPermissaoPraca) {
+			return querier.Loja{}, ErrSemPermissaoPainel
+		}
+		return querier.Loja{}, err
+	}
+	if !loja.Ativo {
+		return querier.Loja{}, ErrLojaInativa
+	}
+	empresa, err := s.q.GetEmpresa(ctx, loja.EmpresaID)
+	if err != nil {
+		return querier.Loja{}, err
+	}
+	if !empresa.Ativo {
+		return querier.Loja{}, ErrEmpresaInativa
+	}
+	return loja, nil
 }
 
 // CanOperarPraca verifica se o usuário pode operar (chamar/rechamar/retirar) na praça especificada
@@ -147,7 +315,6 @@ func (s *AuthorizationService) CanOperarPraca(ctx context.Context, usuarioID, pr
 			// ADMIN escopado em outra loja não concede acesso a esta praça
 			continue
 		}
-
 		// Não-ADMIN: verificar ticket.operar
 		if pp.PermissaoChave == "ticket.operar" {
 			if !pp.LojaID.Valid {
@@ -247,8 +414,6 @@ func (s *AuthorizationService) CanListPracasInLoja(ctx context.Context, usuarioI
 
 	isAdminGlobal := false
 	isAdminLoja := false
-	hasTicketOperarGlobal := false
-	hasTicketOperarLoja := false
 
 	for _, pp := range papeisPermissoes {
 		if pp.PapelID == uuid.Nil {
@@ -266,14 +431,10 @@ func (s *AuthorizationService) CanListPracasInLoja(ctx context.Context, usuarioI
 			continue
 		}
 
-		if pp.PermissaoChave == "ticket.operar" {
-			if !pp.LojaID.Valid {
-				hasTicketOperarGlobal = true
-			} else if pp.LojaID.Bytes == lojaID {
-				hasTicketOperarLoja = true
-			}
-		}
 	}
+	ticketOperarScopes := collectPermissionScopes(papeisPermissoes, "ticket.operar", true)
+	hasTicketOperarGlobal := ticketOperarScopes.global
+	_, hasTicketOperarLoja := ticketOperarScopes.lojas[lojaID]
 
 	// Admin global: todas as praças ativas da loja
 	if isAdminGlobal {

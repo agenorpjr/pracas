@@ -2,8 +2,16 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/mail"
 	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"chamada-pracas/internal/auth"
 	"chamada-pracas/internal/querier"
@@ -26,6 +34,416 @@ type UpdateUsuarioRequest struct {
 	Nome   string     `json:"nome"`
 	Email  string     `json:"email"`
 	Ativo  *bool      `json:"ativo,omitempty"`
+}
+
+type CreateOperadorRequest struct {
+	LojaID   uuid.UUID   `json:"loja_id"`
+	PracaIDs []uuid.UUID `json:"praca_ids"`
+	Nome     string      `json:"nome"`
+	Email    string      `json:"email"`
+	Senha    string      `json:"senha"`
+}
+
+type CreateOperadorResponse struct {
+	Usuario  UsuarioResponse `json:"usuario"`
+	LojaID   uuid.UUID       `json:"loja_id"`
+	PracaIDs []uuid.UUID     `json:"praca_ids"`
+}
+
+type CreatePainelViewerRequest struct {
+	LojaID uuid.UUID `json:"loja_id"`
+	Nome   string    `json:"nome"`
+	Email  string    `json:"email"`
+	Senha  string    `json:"senha"`
+}
+
+type UpdateUsuarioAdminRequest struct {
+	Nome  string `json:"nome"`
+	Email string `json:"email"`
+	Senha string `json:"senha,omitempty"`
+	Ativo *bool  `json:"ativo,omitempty"`
+}
+
+// CreateOperador provisions a least-privilege operator scoped to one store
+// and explicitly linked to the selected plazas, atomically.
+func (h *Handler) CreateOperador(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var req CreateOperadorRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	req.Nome = strings.TrimSpace(req.Nome)
+	req.Email = strings.TrimSpace(req.Email)
+	if req.Nome == "" || req.Email == "" || req.LojaID == uuid.Nil || len(req.PracaIDs) == 0 {
+		http.Error(w, "Nome, email, senha, loja_id and praca_ids are required", http.StatusBadRequest)
+		return
+	}
+	if len(req.Nome) > 255 || len(req.Email) > 255 || len(req.Senha) < 12 || len(req.Senha) > 72 {
+		http.Error(w, "Nome/email length or password length is invalid (password: 12 to 72 bytes)", http.StatusBadRequest)
+		return
+	}
+	parsedEmail, err := mail.ParseAddress(req.Email)
+	if err != nil || parsedEmail.Address != req.Email {
+		http.Error(w, "Invalid email", http.StatusBadRequest)
+		return
+	}
+	loja, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, req.LojaID, "usuario.gerenciar")
+	if err != nil {
+		writePracaLojaAuthorizationError(w, err)
+		return
+	}
+	if !loja.Ativo {
+		http.Error(w, "Cannot create an operator for an inactive store", http.StatusConflict)
+		return
+	}
+	uniquePracas := make(map[uuid.UUID]struct{}, len(req.PracaIDs))
+	for _, pracaID := range req.PracaIDs {
+		if pracaID == uuid.Nil {
+			http.Error(w, "Invalid praca_id", http.StatusBadRequest)
+			return
+		}
+		if _, exists := uniquePracas[pracaID]; exists {
+			http.Error(w, "Duplicate praca_id", http.StatusBadRequest)
+			return
+		}
+		uniquePracas[pracaID] = struct{}{}
+	}
+	pracas, err := h.querier.GetPracasByIds(r.Context(), querier.GetPracasByIdsParams{Column1: req.PracaIDs, LojaID: req.LojaID})
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to validate operator plazas")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	if len(pracas) != len(req.PracaIDs) {
+		http.Error(w, "One or more plazas are inactive or outside this store", http.StatusBadRequest)
+		return
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(req.Senha), bcrypt.DefaultCost)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to hash operator password")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	queries, ok := h.querier.(*querier.Queries)
+	if !ok || h.db == nil {
+		http.Error(w, "Operator provisioning is unavailable", http.StatusInternalServerError)
+		return
+	}
+	tx, err := h.db.Begin(r.Context())
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to begin operator provisioning transaction")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := queries.WithTx(tx)
+	storeUUID := pgtype.UUID{Bytes: req.LojaID, Valid: true}
+	usuario, err := qtx.CreateUsuario(r.Context(), querier.CreateUsuarioParams{
+		EmpresaID: claims.EmpresaID, LojaID: storeUUID, Nome: req.Nome, Email: req.Email, SenhaHash: string(passwordHash),
+	})
+	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, "An account with this email already exists in this company", http.StatusConflict)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to create operator user")
+		http.Error(w, "Failed to create operator", http.StatusInternalServerError)
+		return
+	}
+	papel, err := qtx.CreatePapel(r.Context(), querier.CreatePapelParams{
+		EmpresaID: claims.EmpresaID, Nome: fmt.Sprintf("OPERADOR_%s", usuario.ID.String()),
+	})
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to create operator role")
+		http.Error(w, "Failed to create operator", http.StatusInternalServerError)
+		return
+	}
+	permissao, err := qtx.GetPermissaoByChave(r.Context(), "ticket.operar")
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to load ticket.operar permission")
+		http.Error(w, "Failed to create operator", http.StatusInternalServerError)
+		return
+	}
+	if err := qtx.AddPermissaoToPapel(r.Context(), querier.AddPermissaoToPapelParams{PapelID: papel.ID, PermissaoID: permissao.ID}); err != nil {
+		log.Error().Err(err).Msg("Failed to grant ticket.operar to operator")
+		http.Error(w, "Failed to create operator", http.StatusInternalServerError)
+		return
+	}
+	if err := qtx.AddPapelScopedToUsuario(r.Context(), querier.AddPapelScopedToUsuarioParams{UsuarioID: usuario.ID, PapelID: papel.ID, LojaID: storeUUID}); err != nil {
+		log.Error().Err(err).Msg("Failed to scope operator role to store")
+		http.Error(w, "Failed to create operator", http.StatusInternalServerError)
+		return
+	}
+	for _, pracaID := range req.PracaIDs {
+		if err := qtx.CreateUsuarioPraca(r.Context(), querier.CreateUsuarioPracaParams{UsuarioID: usuario.ID, PracaID: pracaID}); err != nil {
+			log.Error().Err(err).Str("praca_id", pracaID.String()).Msg("Failed to link operator to plaza")
+			http.Error(w, "Failed to create operator", http.StatusInternalServerError)
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		log.Error().Err(err).Msg("Failed to commit operator provisioning")
+		http.Error(w, "Failed to create operator", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	if err := json.NewEncoder(w).Encode(CreateOperadorResponse{Usuario: toUsuarioResponse(usuario), LojaID: req.LojaID, PracaIDs: req.PracaIDs}); err != nil {
+		log.Error().Err(err).Msg("Failed to encode operator response")
+	}
+}
+
+// CreatePainelViewer creates a user whose only grant is store-scoped
+// painel.visualizar. The store boundary is also stored in usuarios.loja_id.
+func (h *Handler) CreatePainelViewer(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var req CreatePainelViewerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	req.Nome = strings.TrimSpace(req.Nome)
+	req.Email = strings.TrimSpace(req.Email)
+	if req.Nome == "" || req.Email == "" || req.LojaID == uuid.Nil {
+		http.Error(w, "Nome, email, senha and loja_id are required", http.StatusBadRequest)
+		return
+	}
+	if len(req.Nome) > 255 || len(req.Email) > 255 || len(req.Senha) < 12 || len(req.Senha) > 72 {
+		http.Error(w, "Nome/email length or password length is invalid (password: 12 to 72 bytes)", http.StatusBadRequest)
+		return
+	}
+	parsedEmail, err := mail.ParseAddress(req.Email)
+	if err != nil || parsedEmail.Address != req.Email {
+		http.Error(w, "Invalid email", http.StatusBadRequest)
+		return
+	}
+	loja, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, req.LojaID, "usuario.gerenciar")
+	if err != nil {
+		writePracaLojaAuthorizationError(w, err)
+		return
+	}
+	if !loja.Ativo {
+		http.Error(w, "Cannot create a panel viewer for an inactive store", http.StatusConflict)
+		return
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(req.Senha), bcrypt.DefaultCost)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to hash panel viewer password")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	queries, ok := h.querier.(*querier.Queries)
+	if !ok || h.db == nil {
+		http.Error(w, "Panel viewer provisioning is unavailable", http.StatusInternalServerError)
+		return
+	}
+	tx, err := h.db.Begin(r.Context())
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to begin panel viewer provisioning transaction")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := queries.WithTx(tx)
+	storeUUID := pgtype.UUID{Bytes: req.LojaID, Valid: true}
+	usuario, err := qtx.CreateUsuario(r.Context(), querier.CreateUsuarioParams{
+		EmpresaID: claims.EmpresaID, LojaID: storeUUID, Nome: req.Nome, Email: req.Email, SenhaHash: string(passwordHash),
+	})
+	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, "An account with this email already exists in this company", http.StatusConflict)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to create panel viewer user")
+		http.Error(w, "Failed to create panel viewer", http.StatusInternalServerError)
+		return
+	}
+	papel, err := qtx.CreatePapel(r.Context(), querier.CreatePapelParams{
+		EmpresaID: claims.EmpresaID, Nome: fmt.Sprintf("PAINEL_%s", usuario.ID.String()),
+	})
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to create panel viewer role")
+		http.Error(w, "Failed to create panel viewer", http.StatusInternalServerError)
+		return
+	}
+	permissao, err := qtx.GetPermissaoByChave(r.Context(), "painel.visualizar")
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to load painel.visualizar permission")
+		http.Error(w, "Failed to create panel viewer", http.StatusInternalServerError)
+		return
+	}
+	if err := qtx.AddPermissaoToPapel(r.Context(), querier.AddPermissaoToPapelParams{PapelID: papel.ID, PermissaoID: permissao.ID}); err != nil {
+		log.Error().Err(err).Msg("Failed to grant painel.visualizar to panel viewer")
+		http.Error(w, "Failed to create panel viewer", http.StatusInternalServerError)
+		return
+	}
+	if err := qtx.AddPapelScopedToUsuario(r.Context(), querier.AddPapelScopedToUsuarioParams{UsuarioID: usuario.ID, PapelID: papel.ID, LojaID: storeUUID}); err != nil {
+		log.Error().Err(err).Msg("Failed to scope panel viewer role to store")
+		http.Error(w, "Failed to create panel viewer", http.StatusInternalServerError)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		log.Error().Err(err).Msg("Failed to commit panel viewer provisioning")
+		http.Error(w, "Failed to create panel viewer", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	if err := json.NewEncoder(w).Encode(toUsuarioResponse(usuario)); err != nil {
+		log.Error().Err(err).Msg("Failed to encode panel viewer response")
+	}
+}
+
+func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	usuarioID, err := uuid.Parse(chi.URLParam(r, "usuario_id"))
+	if err != nil {
+		http.Error(w, "Invalid usuario_id", http.StatusBadRequest)
+		return
+	}
+	var req UpdateUsuarioAdminRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	req.Nome = strings.TrimSpace(req.Nome)
+	req.Email = strings.TrimSpace(req.Email)
+	hasProfile := req.Nome != "" || req.Email != ""
+	if (hasProfile && (req.Nome == "" || req.Email == "" || len(req.Nome) > 255 || len(req.Email) > 255)) ||
+		(req.Senha != "" && (len([]byte(req.Senha)) < 12 || len([]byte(req.Senha)) > 72)) ||
+		(!hasProfile && req.Senha == "" && req.Ativo == nil) {
+		http.Error(w, "Provide name/email, password, or active status", http.StatusBadRequest)
+		return
+	}
+	if hasProfile {
+		parsedEmail, err := mail.ParseAddress(req.Email)
+		if err != nil || parsedEmail.Address != req.Email {
+			http.Error(w, "Invalid email", http.StatusBadRequest)
+			return
+		}
+	}
+	usuario, err := h.querier.GetUsuario(r.Context(), usuarioID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to load panel viewer")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	if usuario.EmpresaID != claims.EmpresaID {
+		http.NotFound(w, r)
+		return
+	}
+	if err := h.authorizeUsuarioManagement(r, claims.UsuarioID, usuario); err != nil {
+		writeUsuarioManagementAuthorizationError(w, err)
+		return
+	}
+	if req.Ativo != nil && !*req.Ativo && usuario.ID == claims.UsuarioID {
+		http.Error(w, "Cannot deactivate your own account", http.StatusForbidden)
+		return
+	}
+	if !hasProfile {
+		req.Nome = usuario.Nome
+		req.Email = usuario.Email
+	}
+	ativo := usuario.Ativo
+	if req.Ativo != nil {
+		ativo = *req.Ativo
+	}
+	var passwordHash string
+	if req.Senha != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(req.Senha), bcrypt.DefaultCost)
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to hash usuario password")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+		passwordHash = string(hash)
+	}
+	queries, ok := h.querier.(*querier.Queries)
+	if !ok || h.db == nil {
+		http.Error(w, "User management is unavailable", http.StatusInternalServerError)
+		return
+	}
+	tx, err := h.db.Begin(r.Context())
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to begin usuario update transaction")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := queries.WithTx(tx)
+	updated, err := qtx.UpdateUsuario(r.Context(), querier.UpdateUsuarioParams{
+		ID: usuario.ID, EmpresaID: usuario.EmpresaID, LojaID: usuario.LojaID,
+		Nome: req.Nome, Email: req.Email, Ativo: ativo,
+	})
+	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, "An account with this email already exists in this company", http.StatusConflict)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to update usuario")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	if passwordHash != "" {
+		if err := qtx.UpdateUsuarioSenha(r.Context(), querier.UpdateUsuarioSenhaParams{
+			ID: usuario.ID, EmpresaID: usuario.EmpresaID, SenhaHash: passwordHash,
+		}); err != nil {
+			log.Error().Err(err).Msg("Failed to update usuario password")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		log.Error().Err(err).Msg("Failed to commit usuario update")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(toUsuarioResponse(updated)); err != nil {
+		log.Error().Err(err).Msg("Failed to encode updated usuario")
+	}
+}
+
+func (h *Handler) authorizeUsuarioManagement(r *http.Request, managerID uuid.UUID, target querier.Usuario) error {
+	if target.LojaID.Valid {
+		var lojaID uuid.UUID
+		copy(lojaID[:], target.LojaID.Bytes[:])
+		_, err := h.authSvc.AuthorizeLojaRead(r.Context(), managerID, lojaID, "usuario.gerenciar")
+		return err
+	}
+	return h.authSvc.AuthorizeGlobalPermission(r.Context(), managerID, "usuario.gerenciar")
+}
+
+func writeUsuarioManagementAuthorizationError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, auth.ErrSemPermissaoLoja), errors.Is(err, auth.ErrSemPermissaoPraca):
+		http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
+	case errors.Is(err, auth.ErrLojaNaoEncontrada), errors.Is(err, auth.ErrLojaForaEscopo):
+		http.Error(w, "User not found", http.StatusNotFound)
+	default:
+		log.Error().Err(err).Msg("Failed to authorize usuario management")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+	}
 }
 
 func toUsuarioResponse(u querier.Usuario) UsuarioResponse {
@@ -62,8 +480,38 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Nome = strings.TrimSpace(req.Nome)
+	req.Email = strings.TrimSpace(req.Email)
 	if req.Nome == "" || req.Email == "" || req.Senha == "" {
 		http.Error(w, "Nome, email and senha are required", http.StatusBadRequest)
+		return
+	}
+	if len(req.Nome) > 255 || len(req.Email) > 255 || len(req.Senha) < 12 || len(req.Senha) > 72 {
+		http.Error(w, "Nome/email length or password length is invalid (password: 12 to 72 bytes)", http.StatusBadRequest)
+		return
+	}
+	parsedEmail, err := mail.ParseAddress(req.Email)
+	if err != nil || parsedEmail.Address != req.Email {
+		http.Error(w, "Invalid email", http.StatusBadRequest)
+		return
+	}
+
+	// Escopo: usuário de loja só pode ser criado por quem gerencia aquela loja;
+	// usuário global exige concessão global de usuario.gerenciar.
+	var lojaID pgtype.UUID
+	if req.LojaID != nil {
+		loja, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, *req.LojaID, "usuario.gerenciar")
+		if err != nil {
+			writeUsuarioManagementAuthorizationError(w, err)
+			return
+		}
+		if !loja.Ativo {
+			http.Error(w, "Cannot create a user for an inactive store", http.StatusConflict)
+			return
+		}
+		lojaID = pgtype.UUID{Bytes: *req.LojaID, Valid: true}
+	} else if err := h.authSvc.AuthorizeGlobalPermission(r.Context(), claims.UsuarioID, "usuario.gerenciar"); err != nil {
+		writeUsuarioManagementAuthorizationError(w, err)
 		return
 	}
 
@@ -75,11 +523,6 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var lojaID pgtype.UUID
-	if req.LojaID != nil {
-		lojaID = pgtype.UUID{Bytes: *req.LojaID, Valid: true}
-	}
-
 	usuario, err := h.querier.CreateUsuario(r.Context(), querier.CreateUsuarioParams{
 		EmpresaID: claims.EmpresaID,
 		LojaID:    lojaID,
@@ -88,6 +531,11 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 		SenhaHash: string(senhaHash),
 	})
 	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, "An account with this email already exists in this company", http.StatusConflict)
+			return
+		}
 		log.Error().Err(err).Msg("Failed to create usuario")
 		http.Error(w, "Failed to create usuario", http.StatusInternalServerError)
 		return
@@ -133,9 +581,19 @@ func (h *Handler) ListUsuarios(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := make([]UsuarioResponse, len(usuarios))
-	for i, u := range usuarios {
-		response[i] = toUsuarioResponse(u)
+	// Filtra pelo escopo real de gestão de usuários do solicitante.
+	response := make([]UsuarioResponse, 0, len(usuarios))
+	for _, u := range usuarios {
+		if err := h.authorizeUsuarioManagement(r, claims.UsuarioID, u); err != nil {
+			if errors.Is(err, auth.ErrLojaForaEscopo) || errors.Is(err, auth.ErrLojaNaoEncontrada) ||
+				errors.Is(err, auth.ErrSemPermissaoPraca) || errors.Is(err, auth.ErrSemPermissaoLoja) {
+				continue
+			}
+			log.Error().Err(err).Str("usuario_id", u.ID.String()).Msg("Failed to authorize user listing")
+			http.Error(w, "Failed to list usuarios", http.StatusInternalServerError)
+			return
+		}
+		response = append(response, toUsuarioResponse(u))
 	}
 
 	w.Header().Set("Content-Type", "application/json")

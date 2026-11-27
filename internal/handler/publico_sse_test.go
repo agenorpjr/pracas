@@ -120,7 +120,10 @@ func newPublicoHandler(t *testing.T, fq *fakePublicoQuerier) *Handler {
 func newPublicoServer(t *testing.T, h *Handler) *httptest.Server {
 	t.Helper()
 	r := chi.NewRouter()
-	h.RegisterPublicoRoutes(r)
+	// Estes testes isolam o snapshot/SSE; a autorização da rota real é coberta
+	// pelo middleware registrado na API em main.go.
+	r.Get("/api/v1/publico/painel/{loja_id}", h.GetPublicoPainel)
+	r.Get("/api/v1/publico/painel/{loja_id}/stream", h.StreamPublicoPainel)
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	return srv

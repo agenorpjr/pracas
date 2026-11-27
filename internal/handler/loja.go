@@ -2,18 +2,24 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"chamada-pracas/internal/auth"
 	"chamada-pracas/internal/querier"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/rs/zerolog/log"
 )
 
 type CreateLojaRequest struct {
 	Nome   string `json:"nome"`
 	Codigo string `json:"codigo"`
+	// Ativo só é considerado no PATCH; na criação a loja sempre nasce ativa.
+	Ativo *bool `json:"ativo,omitempty"`
 }
 
 func toLojaResponse(l querier.Loja) LojaResponse {
@@ -28,10 +34,58 @@ func toLojaResponse(l querier.Loja) LojaResponse {
 	}
 }
 
+func writePracaLojaAuthorizationError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, auth.ErrSemPermissaoPraca):
+		http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
+	case errors.Is(err, auth.ErrSemPermissaoTicket):
+		http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
+	case errors.Is(err, auth.ErrLojaNaoEncontrada), errors.Is(err, auth.ErrLojaForaEscopo):
+		http.Error(w, "Loja not found", http.StatusNotFound)
+	default:
+		log.Error().Err(err).Msg("Failed to authorize loja access for praça management")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+	}
+}
+
+func (h *Handler) GetLoja(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+	if err != nil {
+		http.Error(w, "Invalid loja_id", http.StatusBadRequest)
+		return
+	}
+
+	loja, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, lojaID, "praca.gerenciar", "ticket.gerenciar")
+	if err != nil {
+		writePracaLojaAuthorizationError(w, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(toLojaResponse(loja)); err != nil {
+		log.Error().Err(err).Msg("Failed to encode loja response")
+	}
+}
+
 func (h *Handler) CreateLoja(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.GetClaims(r)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := h.authSvc.AuthorizeGlobalPermission(r.Context(), claims.UsuarioID, "loja.gerenciar"); err != nil {
+		if errors.Is(err, auth.ErrSemPermissaoLoja) || errors.Is(err, auth.ErrUsuarioInativo) || errors.Is(err, auth.ErrEmpresaInativa) {
+			http.Error(w, "Forbidden: global store management permission required", http.StatusForbidden)
+		} else {
+			log.Error().Err(err).Msg("Failed to authorize global store creation")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+		}
 		return
 	}
 
@@ -53,6 +107,11 @@ func (h *Handler) CreateLoja(w http.ResponseWriter, r *http.Request) {
 		Codigo:    req.Codigo,
 	})
 	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, "Store code already exists in this company", http.StatusConflict)
+			return
+		}
 		log.Error().Err(err).Msg("Failed to create loja")
 		http.Error(w, "Failed to create loja", http.StatusInternalServerError)
 		return
@@ -98,11 +157,172 @@ func (h *Handler) ListLojas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := make([]LojaResponse, len(lojas))
-	for i, l := range lojas {
-		response[i] = toLojaResponse(l)
+	// Filtra pelo escopo real de loja. Um gestor restrito à loja A não deve
+	// enxergar as demais lojas da empresa.
+	response := make([]LojaResponse, 0, len(lojas))
+	for _, l := range lojas {
+		if _, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, l.ID, "loja.gerenciar"); err != nil {
+			if errors.Is(err, auth.ErrLojaForaEscopo) || errors.Is(err, auth.ErrLojaNaoEncontrada) {
+				continue
+			}
+			if errors.Is(err, auth.ErrSemPermissaoPraca) || errors.Is(err, auth.ErrSemPermissaoTicket) {
+				http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
+				return
+			}
+			log.Error().Err(err).Str("loja_id", l.ID.String()).Msg("Failed to authorize store listing")
+			http.Error(w, "Failed to list lojas", http.StatusInternalServerError)
+			return
+		}
+		response = append(response, toLojaResponse(l))
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
+}
+
+// ListLojasParaGerenciarUsuarios returns only stores in the caller's current
+// usuario.gerenciar scope, preserving both company and optional user loja limits.
+func (h *Handler) ListLojasParaGerenciarUsuarios(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	lojas, err := h.querier.ListLojas(r.Context(), querier.ListLojasParams{EmpresaID: claims.EmpresaID, Limit: 100, Offset: 0})
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to list stores for user administration")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	response := make([]LojaResponse, 0, len(lojas))
+	for _, loja := range lojas {
+		if _, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, loja.ID, "usuario.gerenciar"); err == nil {
+			response = append(response, toLojaResponse(loja))
+			continue
+		} else if errors.Is(err, auth.ErrLojaForaEscopo) || errors.Is(err, auth.ErrLojaNaoEncontrada) {
+			continue
+		} else if errors.Is(err, auth.ErrSemPermissaoPraca) || errors.Is(err, auth.ErrSemPermissaoTicket) {
+			http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
+			return
+		} else {
+			log.Error().Err(err).Str("loja_id", loja.ID.String()).Msg("Failed to authorize store for user administration")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.Error().Err(err).Msg("Failed to encode stores for user administration")
+	}
+}
+
+func (h *Handler) UpdateLoja(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+	if err != nil {
+		http.Error(w, "Invalid loja_id", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.authSvc.AuthorizeGlobalPermission(r.Context(), claims.UsuarioID, "loja.gerenciar"); err != nil {
+		if errors.Is(err, auth.ErrSemPermissaoLoja) || errors.Is(err, auth.ErrUsuarioInativo) || errors.Is(err, auth.ErrEmpresaInativa) {
+			http.Error(w, "Forbidden: global store management permission required", http.StatusForbidden)
+		} else {
+			log.Error().Err(err).Msg("Failed to authorize global store update")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	var req CreateLojaRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Nome == "" || req.Codigo == "" {
+		http.Error(w, "Nome and codigo are required", http.StatusBadRequest)
+		return
+	}
+
+	ativo := true
+	if req.Ativo != nil {
+		ativo = *req.Ativo
+	}
+
+	loja, err := h.querier.UpdateLoja(r.Context(), querier.UpdateLojaParams{
+		ID:        lojaID,
+		EmpresaID: claims.EmpresaID,
+		Nome:      req.Nome,
+		Codigo:    req.Codigo,
+		Ativo:     ativo,
+	})
+	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, "Store code already exists in this company", http.StatusConflict)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to update loja")
+		http.Error(w, "Failed to update loja", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(toLojaResponse(loja))
+}
+
+func (h *Handler) DeleteLoja(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+	if err != nil {
+		http.Error(w, "Invalid loja_id", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.authSvc.AuthorizeGlobalPermission(r.Context(), claims.UsuarioID, "loja.gerenciar"); err != nil {
+		if errors.Is(err, auth.ErrSemPermissaoLoja) || errors.Is(err, auth.ErrUsuarioInativo) || errors.Is(err, auth.ErrEmpresaInativa) {
+			http.Error(w, "Forbidden: global store management permission required", http.StatusForbidden)
+		} else {
+			log.Error().Err(err).Msg("Failed to authorize global store deletion")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	// Soft-delete: desativa a loja em vez de removê-la. O hard delete viola
+	// FKs de praças/tickets e devolvia 500 em vez de um erro de negócio.
+	loja, err := h.querier.GetLoja(r.Context(), lojaID)
+	if err != nil {
+		http.Error(w, "Loja not found", http.StatusNotFound)
+		return
+	}
+	if loja.EmpresaID != claims.EmpresaID {
+		http.Error(w, "Loja not found", http.StatusNotFound)
+		return
+	}
+
+	if _, err := h.querier.UpdateLoja(r.Context(), querier.UpdateLojaParams{
+		ID:        loja.ID,
+		EmpresaID: loja.EmpresaID,
+		Nome:      loja.Nome,
+		Codigo:    loja.Codigo,
+		Ativo:     false,
+	}); err != nil {
+		log.Error().Err(err).Msg("Failed to deactivate loja")
+		http.Error(w, "Failed to delete loja", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }

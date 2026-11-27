@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 )
 
 type HealthResponse struct {
@@ -13,7 +14,8 @@ type HealthResponse struct {
 // Health checks the API and database connectivity (liveness).
 // Returns 200 if the database is reachable, 503 otherwise.
 func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
 	if err := h.dbPinger.Ping(ctx); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -30,7 +32,8 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 // Verifies database connectivity and essential SSE hub dependency.
 // Returns 200 if healthy, 503 otherwise.
 func (h *Handler) Ready(w http.ResponseWriter, r *http.Request) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
 
 	// Check database
 	if err := h.dbPinger.Ping(ctx); err != nil {

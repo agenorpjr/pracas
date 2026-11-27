@@ -117,6 +117,43 @@ func (q *Queries) GetPracaByLojaAndNome(ctx context.Context, arg GetPracaByLojaA
 	return i, err
 }
 
+const listPracasAtivasByLoja = `-- name: ListPracasAtivasByLoja :many
+SELECT id, loja_id, nome, descricao, cor, ordem_exibicao, ativa, criado_em, atualizado_em
+FROM pracas
+WHERE loja_id = $1 AND ativa = true
+ORDER BY ordem_exibicao, nome
+`
+
+func (q *Queries) ListPracasAtivasByLoja(ctx context.Context, lojaID uuid.UUID) ([]Praca, error) {
+	rows, err := q.db.Query(ctx, listPracasAtivasByLoja, lojaID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Praca{}
+	for rows.Next() {
+		var i Praca
+		if err := rows.Scan(
+			&i.ID,
+			&i.LojaID,
+			&i.Nome,
+			&i.Descricao,
+			&i.Cor,
+			&i.OrdemExibicao,
+			&i.Ativa,
+			&i.CriadoEm,
+			&i.AtualizadoEm,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPracasByLoja = `-- name: ListPracasByLoja :many
 SELECT id, loja_id, nome, descricao, cor, ordem_exibicao, ativa, criado_em, atualizado_em
 FROM pracas

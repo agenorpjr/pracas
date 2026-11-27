@@ -27,6 +27,12 @@ type mockPracaQuerier struct {
 	loja                *querier.Loja
 	err                 error
 	hasPermissao        bool
+	usuario             *querier.Usuario
+	permissionRows      []querier.GetUsuarioPapeisWithPermissoesRow
+	permissionRowsSet   bool
+	permissionErr       error
+	permissionCalls     int
+	lojaErr             error
 	duplicateCheckPraca *querier.Praca // For testing duplicate nome
 }
 
@@ -48,10 +54,17 @@ func (m *mockPracaQuerier) GetUsuarioByEmailOnly(ctx context.Context, email stri
 }
 
 func (m *mockPracaQuerier) GetUsuarioPapeisWithPermissoes(ctx context.Context, usuarioID uuid.UUID) ([]querier.GetUsuarioPapeisWithPermissoesRow, error) {
+	m.permissionCalls++
+	if m.permissionErr != nil {
+		return nil, m.permissionErr
+	}
+	if m.permissionRowsSet {
+		return m.permissionRows, nil
+	}
 	if m.hasPermissao {
 		return []querier.GetUsuarioPapeisWithPermissoesRow{
-			{PapelNome: "ADMIN", PermissaoChave: "praca.gerenciar"},
-			{PapelNome: "ADMIN", PermissaoChave: "loja.gerenciar"},
+			{PapelID: uuid.New(), PapelNome: "ADMIN", PermissaoChave: "praca.gerenciar"},
+			{PapelID: uuid.New(), PapelNome: "ADMIN", PermissaoChave: "loja.gerenciar"},
 		}, nil
 	}
 	return []querier.GetUsuarioPapeisWithPermissoesRow{}, nil
@@ -60,6 +73,9 @@ func (m *mockPracaQuerier) GetUsuarioPapeisWithPermissoes(ctx context.Context, u
 func (m *mockPracaQuerier) GetUsuario(ctx context.Context, id uuid.UUID) (querier.Usuario, error) {
 	if m.err != nil {
 		return querier.Usuario{}, m.err
+	}
+	if m.usuario != nil {
+		return *m.usuario, nil
 	}
 	return querier.Usuario{
 		ID:           m.usuarioID,
@@ -75,6 +91,9 @@ func (m *mockPracaQuerier) GetUsuario(ctx context.Context, id uuid.UUID) (querie
 }
 
 func (m *mockPracaQuerier) GetLoja(ctx context.Context, id uuid.UUID) (querier.Loja, error) {
+	if m.lojaErr != nil {
+		return querier.Loja{}, m.lojaErr
+	}
 	if m.loja != nil && m.loja.ID == id {
 		return *m.loja, nil
 	}
@@ -135,6 +154,10 @@ func (m *mockPracaQuerier) ListPracasByLoja(ctx context.Context, arg querier.Lis
 		return []querier.Praca{*m.praca}, nil
 	}
 	return []querier.Praca{}, nil
+}
+
+func (m *mockPracaQuerier) ListPracasAtivasByLoja(ctx context.Context, lojaID uuid.UUID) ([]querier.Praca, error) {
+	return m.pracas, m.err
 }
 
 func (m *mockPracaQuerier) GetPraca(ctx context.Context, id uuid.UUID) (querier.Praca, error) {
@@ -297,6 +320,9 @@ func (m *mockPracaQuerier) CountTicketsByLoja(ctx context.Context, lojaID uuid.U
 func (m *mockPracaQuerier) ListTicketPracasByTicketIDs(ctx context.Context, ticketIDs []uuid.UUID) ([]querier.ListTicketPracasByTicketIDsRow, error) {
 	return nil, nil
 }
+func (m *mockPracaQuerier) GetTicketHistoryByPraca(ctx context.Context, arg querier.GetTicketHistoryByPracaParams) ([]querier.GetTicketHistoryByPracaRow, error) {
+	return nil, nil
+}
 func (m *mockPracaQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
 	return querier.Ticket{}, pgx.ErrNoRows
 }
@@ -366,6 +392,10 @@ func (m *mockPracaQuerier) ListUsuariosByPraca(ctx context.Context, pracaID uuid
 
 func (m *mockPracaQuerier) ListPracasByUsuario(ctx context.Context, usuarioID uuid.UUID) ([]querier.Praca, error) {
 	return nil, nil
+}
+
+func (m *mockPracaQuerier) GetOpenTicketForPracaByNumero(ctx context.Context, arg querier.GetOpenTicketForPracaByNumeroParams) (querier.GetOpenTicketForPracaByNumeroRow, error) {
+	return querier.GetOpenTicketForPracaByNumeroRow{}, pgx.ErrNoRows
 }
 
 var _ querier.Querier = (*mockPracaQuerier)(nil)

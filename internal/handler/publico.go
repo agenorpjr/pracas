@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"chamada-pracas/internal/auth"
 	"chamada-pracas/internal/events"
 	"chamada-pracas/internal/querier"
 
@@ -179,6 +180,7 @@ func (h *Handler) getChamadosByPraca(ctx context.Context, pracaID uuid.UUID) ([]
 // já está refletido no snapshot; o cliente descarta esses eventos e aplica
 // apenas os de seq > snapshotSeq.
 func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
+	claims, hasClaims := auth.GetClaims(r)
 	lojaIDStr := chi.URLParam(r, "loja_id")
 	lojaID, err := uuid.Parse(lojaIDStr)
 	if err != nil {
@@ -272,6 +274,15 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 			}
 
 		case <-heartbeatTicker.C:
+			if hasClaims {
+				if claims.ExpiresAt != nil && !time.Now().Before(claims.ExpiresAt.Time) {
+					return
+				}
+				if _, err := h.authSvc.AuthorizePainelRead(r.Context(), claims.UsuarioID, lojaID); err != nil {
+					log.Debug().Err(err).Str("loja_id", lojaID.String()).Msg("Panel access changed during SSE session")
+					return
+				}
+			}
 			// Heartbeat também conta como atividade: sem isso, painéis ociosos
 			// seriam removidos pelo cleanupRoutine.
 			client.Touch()

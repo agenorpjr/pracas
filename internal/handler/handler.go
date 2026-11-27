@@ -2,11 +2,13 @@ package handler
 
 import (
 	"context"
+	"time"
 
 	"chamada-pracas/internal/auth"
 	"chamada-pracas/internal/events"
 	"chamada-pracas/internal/querier"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,6 +25,9 @@ type Handler struct {
 	eventHub   *events.EventHub
 	sseHub     *events.SSEHub
 	authSvc    *auth.AuthorizationService
+	// location define o fuso da data de referência dos tickets. Default UTC
+	// preserva o comportamento dos testes; main.go injeta o fuso da operação.
+	location *time.Location
 
 	// txBeginner e txQueries compõem o protocolo transacional de tickets.
 	// Ficam nil quando o handler é construído sem pool (testes unitários),
@@ -41,6 +46,7 @@ func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool
 		eventHub:   eventHub,
 		sseHub:     sseHub,
 		authSvc:    auth.NewAuthorizationService(q),
+		location:   time.UTC,
 	}
 	h.dbPinger = h.db
 
@@ -52,6 +58,26 @@ func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool
 	}
 
 	return h
+}
+
+// SetLocation define o fuso usado para calcular a data de referência.
+func (h *Handler) SetLocation(loc *time.Location) {
+	if loc != nil {
+		h.location = loc
+	}
+}
+
+// today retorna a data de referência (meia-noite) no fuso da operação.
+func (h *Handler) today() pgtype.Date {
+	loc := h.location
+	if loc == nil {
+		loc = time.UTC
+	}
+	now := time.Now().In(loc)
+	return pgtype.Date{
+		Time:  time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc),
+		Valid: true,
+	}
 }
 
 // GetEventHub retorna o hub de eventos

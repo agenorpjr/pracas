@@ -1,0 +1,166 @@
+.page {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 32px 24px;
+  background: #f7fafc;
+}
+
+.shell {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  align-items: center;
+  gap: 48px;
+  width: 100%;
+  max-width: 1080px;
+  min-height: 560px;
+  padding: 40px;
+  border-radius: 28px;
+  background: #07121f;
+  box-shadow: 0 24px 64px rgb(7 18 31 / 14%);
+}
+
+.artwork {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.arcTop,
+.arcBottom {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+}
+
+.arcTop {
+  width: 760px;
+  height: 760px;
+  top: -570px;
+  left: -110px;
+  border: 100px solid rgb(255 255 255 / 3%);
+}
+
+.arcBottom {
+  width: 680px;
+  height: 680px;
+  bottom: -540px;
+  left: -170px;
+  background: rgb(255 255 255 / 4%);
+}
+
+.identity {
+  min-width: 0;
+  padding-left: 24px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #fff;
+  font-family: var(--font-heading), sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.brandMark {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(255 198 26 / 30%);
+  border-radius: 12px;
+  color: #ffc61a;
+}
+
+.signature {
+  margin: 10px 0 0 56px;
+  color: #aab4c0;
+  font-size: 13px;
+}
+
+.welcome {
+  margin-top: 64px;
+}
+
+.accent {
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin-bottom: 22px;
+  border-radius: 4px;
+  background: #ffc61a;
+}
+
+.welcome h1 {
+  margin: 0;
+  color: #fff;
+  font-family: var(--font-heading), sans-serif;
+  font-size: clamp(36px, 4vw, 48px);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+}
+
+.formArea {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr) 350px;
+    gap: 28px;
+    padding: 32px;
+  }
+
+  .identity {
+    padding-left: 0;
+  }
+
+  .brand {
+    font-size: 17px;
+  }
+
+  .welcome h1 {
+    font-size: 36px;
+  }
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 20px 16px;
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    min-height: auto;
+    max-width: 460px;
+    padding: 28px 20px 20px;
+    border-radius: 24px;
+  }
+
+  .brand {
+    justify-content: center;
+    font-size: 18px;
+  }
+
+  .signature {
+    margin: 10px 0 0;
+    text-align: center;
+  }
+
+  .welcome {
+    display: none;
+  }
+}

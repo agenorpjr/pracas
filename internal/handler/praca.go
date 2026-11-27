@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/rs/zerolog/log"
 )
@@ -29,6 +32,112 @@ type UpdatePracaRequest struct {
 	Cor           *string `json:"cor,omitempty"`
 	OrdemExibicao *int    `json:"ordem_exibicao,omitempty"`
 	Ativa         *bool   `json:"ativa,omitempty"`
+}
+
+type PracaOperacaoContextResponse struct {
+	Loja struct {
+		ID     uuid.UUID `json:"id"`
+		Nome   string    `json:"nome"`
+		Codigo string    `json:"codigo"`
+	} `json:"loja"`
+	Praca struct {
+		ID            uuid.UUID `json:"id"`
+		Nome          string    `json:"nome"`
+		Cor           string    `json:"cor"`
+		OrdemExibicao int32     `json:"ordem_exibicao"`
+	} `json:"praca"`
+}
+
+type PracaOperacionalDisponivelResponse struct {
+	Loja struct {
+		ID     uuid.UUID `json:"id"`
+		Nome   string    `json:"nome"`
+		Codigo string    `json:"codigo"`
+	} `json:"loja"`
+	Praca struct {
+		ID            uuid.UUID `json:"id"`
+		Nome          string    `json:"nome"`
+		Cor           string    `json:"cor"`
+		OrdemExibicao int32     `json:"ordem_exibicao"`
+	} `json:"praca"`
+}
+
+// ListMinhasPracasOperacionais returns explicitly linked plazas that still
+// pass the current database-backed operation policy.
+func (h *Handler) ListMinhasPracasOperacionais(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	pracas, err := h.querier.ListPracasByUsuario(r.Context(), claims.UsuarioID)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to list plazas linked to operator")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	response := make([]PracaOperacionalDisponivelResponse, 0, len(pracas))
+	for _, praca := range pracas {
+		access, err := h.authSvc.CanOperarPraca(r.Context(), claims.UsuarioID, praca.ID)
+		if err != nil {
+			if errors.Is(err, auth.ErrUsuarioInativo) || errors.Is(err, auth.ErrPracaInativa) ||
+				errors.Is(err, auth.ErrLojaInativa) || errors.Is(err, auth.ErrEmpresaInativa) ||
+				errors.Is(err, auth.ErrSemPermissaoOperar) || errors.Is(err, auth.ErrSemVinculoPraca) ||
+				errors.Is(err, auth.ErrEmpresaDiferente) || errors.Is(err, auth.ErrLojaRestricao) {
+				continue
+			}
+			log.Error().Err(err).Str("praca_id", praca.ID.String()).Msg("Failed to verify operator plaza access")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+		if !access.Allowed || access.Praca == nil || access.Loja == nil {
+			continue
+		}
+		item := PracaOperacionalDisponivelResponse{}
+		item.Loja.ID = access.Loja.ID
+		item.Loja.Nome = access.Loja.Nome
+		item.Loja.Codigo = access.Loja.Codigo
+		item.Praca.ID = access.Praca.ID
+		item.Praca.Nome = access.Praca.Nome
+		item.Praca.Cor = access.Praca.Cor.String
+		item.Praca.OrdemExibicao = access.Praca.OrdemExibicao
+		response = append(response, item)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.Error().Err(err).Msg("Failed to encode operator plazas")
+	}
+}
+
+// GetPracaOperacaoContext returns the already-authorized plaza/store context
+// injected by RequirePracaAccess. It does not perform another authorization check.
+func (h *Handler) GetPracaOperacaoContext(w http.ResponseWriter, r *http.Request) {
+	access, ok := auth.GetPracaAccess(r)
+	if !ok || access == nil || !access.Allowed || access.Praca == nil || access.Loja == nil {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+	if err != nil {
+		http.Error(w, "Invalid loja_id", http.StatusBadRequest)
+		return
+	}
+	if access.Loja.ID != lojaID || access.Praca.LojaID != lojaID {
+		http.Error(w, "Plaza not found", http.StatusNotFound)
+		return
+	}
+	response := PracaOperacaoContextResponse{}
+	response.Loja.ID = access.Loja.ID
+	response.Loja.Nome = access.Loja.Nome
+	response.Loja.Codigo = access.Loja.Codigo
+	response.Praca.ID = access.Praca.ID
+	response.Praca.Nome = access.Praca.Nome
+	response.Praca.Cor = access.Praca.Cor.String
+	response.Praca.OrdemExibicao = access.Praca.OrdemExibicao
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.Error().Err(err).Msg("Failed to encode plaza operation context")
+	}
 }
 
 type PracaResponse struct {
@@ -80,15 +189,14 @@ func (h *Handler) CreatePraca(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify loja belongs to user's empresa
-	loja, err := h.querier.GetLoja(r.Context(), lojaID)
+	// Autoriza criação de praça apenas dentro do escopo de loja do usuário.
+	loja, err := h.authSvc.AuthorizePracaManagementLoja(r.Context(), claims.UsuarioID, lojaID)
 	if err != nil {
-		log.Debug().Err(err).Str("loja_id", lojaIDStr).Msg("Loja not found")
-		http.Error(w, "Loja not found", http.StatusNotFound)
+		writePracaLojaAuthorizationError(w, err)
 		return
 	}
-	if loja.EmpresaID != claims.EmpresaID {
-		http.Error(w, "Loja not found", http.StatusNotFound)
+	if !loja.Ativo {
+		http.Error(w, "Cannot create plazas for an inactive store", http.StatusConflict)
 		return
 	}
 
@@ -129,6 +237,11 @@ func (h *Handler) CreatePraca(w http.ResponseWriter, r *http.Request) {
 	})
 	if err == nil && existing.ID != uuid.Nil {
 		http.Error(w, "Praca with this nome already exists in this loja", http.StatusConflict)
+		return
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, sql.ErrNoRows) {
+		log.Error().Err(err).Msg("Failed to check praca name uniqueness")
+		http.Error(w, "Failed to create praca", http.StatusInternalServerError)
 		return
 	}
 
@@ -173,15 +286,8 @@ func (h *Handler) ListPracas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify loja belongs to user's empresa
-	loja, err := h.querier.GetLoja(r.Context(), lojaID)
-	if err != nil {
-		log.Debug().Err(err).Str("loja_id", lojaIDStr).Msg("Loja not found")
-		http.Error(w, "Loja not found", http.StatusNotFound)
-		return
-	}
-	if loja.EmpresaID != claims.EmpresaID {
-		http.Error(w, "Loja not found", http.StatusNotFound)
+	if _, err := h.authSvc.AuthorizePracaManagementLoja(r.Context(), claims.UsuarioID, lojaID); err != nil {
+		writePracaLojaAuthorizationError(w, err)
 		return
 	}
 
@@ -222,6 +328,44 @@ func (h *Handler) ListPracas(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response)
 }
 
+// ListPracasParaOperador returns active plazas within the caller's current
+// usuario.gerenciar scope for operator provisioning.
+func (h *Handler) ListPracasParaOperador(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+	if err != nil {
+		http.Error(w, "Invalid loja_id", http.StatusBadRequest)
+		return
+	}
+	loja, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, lojaID, "usuario.gerenciar")
+	if err != nil {
+		writePracaLojaAuthorizationError(w, err)
+		return
+	}
+	if !loja.Ativo {
+		http.Error(w, "Store is inactive", http.StatusConflict)
+		return
+	}
+	pracas, err := h.querier.ListPracasAtivasByLoja(r.Context(), lojaID)
+	if err != nil {
+		log.Error().Err(err).Str("loja_id", lojaID.String()).Msg("Failed to list active plazas for operator provisioning")
+		http.Error(w, "Failed to list plazas", http.StatusInternalServerError)
+		return
+	}
+	response := make([]PracaResponse, len(pracas))
+	for i, praca := range pracas {
+		response[i] = toPracaResponse(praca)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.Error().Err(err).Msg("Failed to encode active plazas")
+	}
+}
+
 func (h *Handler) GetPraca(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.GetClaims(r)
 	if !ok {
@@ -243,10 +387,9 @@ func (h *Handler) GetPraca(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify praca belongs to user's empresa via loja
-	loja, err := h.querier.GetLoja(r.Context(), praca.LojaID)
-	if err != nil || loja.EmpresaID != claims.EmpresaID {
-		http.Error(w, "Praca not found", http.StatusNotFound)
+	// Autoriza leitura apenas dentro do escopo de loja do usuário.
+	if _, err := h.authSvc.AuthorizePracaManagementLoja(r.Context(), claims.UsuarioID, praca.LojaID); err != nil {
+		writePracaLojaAuthorizationError(w, err)
 		return
 	}
 
@@ -276,10 +419,9 @@ func (h *Handler) UpdatePraca(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify praca belongs to user's empresa via loja
-	loja, err := h.querier.GetLoja(r.Context(), praca.LojaID)
-	if err != nil || loja.EmpresaID != claims.EmpresaID {
-		http.Error(w, "Praca not found", http.StatusNotFound)
+	// Autoriza alteração apenas dentro do escopo de loja do usuário.
+	if _, err := h.authSvc.AuthorizePracaManagementLoja(r.Context(), claims.UsuarioID, praca.LojaID); err != nil {
+		writePracaLojaAuthorizationError(w, err)
 		return
 	}
 
@@ -318,6 +460,11 @@ func (h *Handler) UpdatePraca(w http.ResponseWriter, r *http.Request) {
 		})
 		if err == nil && existing.ID != uuid.Nil {
 			http.Error(w, "Praca with this nome already exists in this loja", http.StatusConflict)
+			return
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, sql.ErrNoRows) {
+			log.Error().Err(err).Msg("Failed to check praca name uniqueness")
+			http.Error(w, "Failed to update praca", http.StatusInternalServerError)
 			return
 		}
 	}
@@ -372,6 +519,7 @@ func (h *Handler) UpdatePraca(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeletePraca(w http.ResponseWriter, r *http.Request) {
+	// Soft-delete: marca como inativa em vez de remover (FK constraint)
 	claims, ok := auth.GetClaims(r)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -393,21 +541,24 @@ func (h *Handler) DeletePraca(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify praca belongs to user's empresa via loja
-	loja, err := h.querier.GetLoja(r.Context(), praca.LojaID)
-	if err != nil || loja.EmpresaID != claims.EmpresaID {
-		http.Error(w, "Praca not found", http.StatusNotFound)
+	// Autoriza desativação apenas dentro do escopo de loja do usuário.
+	if _, err := h.authSvc.AuthorizePracaManagementLoja(r.Context(), claims.UsuarioID, praca.LojaID); err != nil {
+		writePracaLojaAuthorizationError(w, err)
 		return
 	}
 
-	// TODO: Check for future links (tickets, etc.) - skip for now as per requirements
-
-	err = h.querier.DeletePraca(r.Context(), querier.DeletePracaParams{
-		ID:     pracaID,
-		LojaID: praca.LojaID,
+	// Soft-delete: marca como inativa (evita FK constraint com ticket_pracas)
+	_, err = h.querier.UpdatePraca(r.Context(), querier.UpdatePracaParams{
+		ID:            pracaID,
+		LojaID:        praca.LojaID,
+		Nome:          praca.Nome,
+		Descricao:     praca.Descricao,
+		Cor:           praca.Cor,
+		OrdemExibicao: praca.OrdemExibicao,
+		Ativa:         false,
 	})
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to delete praca")
+		log.Error().Err(err).Msg("Failed to soft-delete praca")
 		http.Error(w, "Failed to delete praca", http.StatusInternalServerError)
 		return
 	}

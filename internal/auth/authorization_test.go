@@ -107,6 +107,10 @@ func (m *mockAuthorizationQuerier) ListPracasByUsuario(ctx context.Context, usua
 	return m.pracasByUsuario, nil
 }
 
+func (m *mockAuthorizationQuerier) ListPracasAtivasByLoja(ctx context.Context, lojaID uuid.UUID) ([]querier.Praca, error) {
+	return m.pracasByLoja, m.err
+}
+
 func (m *mockAuthorizationQuerier) ListPracasByLoja(ctx context.Context, arg querier.ListPracasByLojaParams) ([]querier.Praca, error) {
 	if m.err != nil {
 		return nil, m.err
@@ -255,6 +259,9 @@ func (m *mockAuthorizationQuerier) CountTicketsByLoja(ctx context.Context, lojaI
 func (m *mockAuthorizationQuerier) ListTicketPracasByTicketIDs(ctx context.Context, ticketIDs []uuid.UUID) ([]querier.ListTicketPracasByTicketIDsRow, error) {
 	return nil, nil
 }
+func (m *mockAuthorizationQuerier) GetTicketHistoryByPraca(ctx context.Context, arg querier.GetTicketHistoryByPracaParams) ([]querier.GetTicketHistoryByPracaRow, error) {
+	return nil, nil
+}
 func (m *mockAuthorizationQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
 	return querier.Ticket{}, pgx.ErrNoRows
 }
@@ -310,6 +317,10 @@ func (m *mockAuthorizationQuerier) ListUsuarioPracasWithDetails(ctx context.Cont
 }
 func (m *mockAuthorizationQuerier) ListUsuariosByPraca(ctx context.Context, pracaID uuid.UUID) ([]querier.ListUsuariosByPracaRow, error) {
 	return nil, nil
+}
+
+func (m *mockAuthorizationQuerier) GetOpenTicketForPracaByNumero(ctx context.Context, arg querier.GetOpenTicketForPracaByNumeroParams) (querier.GetOpenTicketForPracaByNumeroRow, error) {
+	return querier.GetOpenTicketForPracaByNumeroRow{}, pgx.ErrNoRows
 }
 
 var _ querier.Querier = (*mockAuthorizationQuerier)(nil)

@@ -31,8 +31,23 @@ ORDER BY p.ordem_exibicao, p.nome;
 SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
 FROM tickets
 WHERE loja_id = $1
-ORDER BY criado_em DESC
+ORDER BY criado_em DESC, id DESC
 LIMIT $2 OFFSET $3;
+
+-- name: GetOpenTicketForPracaByNumero :one
+SELECT
+    t.id, t.loja_id, t.numero_senha, t.status AS ticket_status,
+    tp.id AS ticket_praca_id, tp.praca_id, tp.status AS praca_status,
+    tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em,
+    p.nome AS praca_nome
+FROM tickets t
+JOIN ticket_pracas tp ON tp.ticket_id = t.id
+JOIN pracas p ON p.id = tp.praca_id
+WHERE t.loja_id = sqlc.arg(loja_id)
+  AND t.data_referencia = sqlc.arg(data_referencia)
+  AND t.numero_senha = sqlc.arg(numero_senha)
+  AND t.status = 'ABERTO'
+  AND tp.praca_id = sqlc.arg(praca_id);
 
 -- name: CountTicketsByLoja :one
 SELECT COUNT(*)
@@ -131,3 +146,16 @@ WHERE tp.praca_id = $1
   AND tp.status = 'CHAMADO'
   AND t.status = 'ABERTO'
 ORDER BY tp.chamado_em ASC;
+
+-- name: GetTicketHistoryByPraca :many
+-- Histórico de tickets chamados em uma praça, com filtro de data
+SELECT
+    tp.id, tp.ticket_id, tp.praca_id, tp.status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em, tp.atualizado_em,
+    t.numero_senha, t.data_referencia, t.status as ticket_status
+FROM ticket_pracas tp
+JOIN tickets t ON t.id = tp.ticket_id
+WHERE tp.praca_id = $1
+  AND tp.status IN ('CHAMADO', 'RETIRADO')
+  AND t.data_referencia >= $2
+  AND t.data_referencia <= $3
+ORDER BY tp.chamado_em DESC;

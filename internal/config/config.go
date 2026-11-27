@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -15,6 +16,9 @@ type Config struct {
 	Env                string
 	JWTSecret          string
 	CORSAllowedOrigins string
+	// Timezone define o fuso usado para a data de referência dos tickets.
+	// Sem isso, o "dia" virava às 21:00 em America/Sao_Paulo (00:00 UTC).
+	Timezone string
 }
 
 func Load() *Config {
@@ -25,7 +29,17 @@ func Load() *Config {
 		Env:                getEnv("ENV", "development"),
 		JWTSecret:          getEnv("JWT_SECRET", ""),
 		CORSAllowedOrigins: getEnv("CORS_ALLOWED_ORIGINS", ""),
+		Timezone:           getEnv("APP_TIMEZONE", "America/Sao_Paulo"),
 	}
+}
+
+// Location resolve o fuso configurado, caindo para UTC se inválido.
+func (c *Config) Location() *time.Location {
+	loc, err := time.LoadLocation(c.Timezone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
 }
 
 func getEnv(key, defaultValue string) string {

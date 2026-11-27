@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"chamada-pracas/internal/auth"
@@ -57,43 +58,60 @@ type ListTicketsResponse struct {
 	Offset  int              `json:"offset"`
 }
 
-func generateSenha(maxSeq int) string {
+type TicketPracaLookupResponse struct {
+	TicketID      uuid.UUID `json:"ticket_id"`
+	LojaID        uuid.UUID `json:"loja_id"`
+	TicketPracaID uuid.UUID `json:"ticket_praca_id"`
+	PracaID       uuid.UUID `json:"praca_id"`
+	PracaNome     string    `json:"praca_nome"`
+	NumeroSenha   string    `json:"numero_senha"`
+	TicketStatus  string    `json:"ticket_status"`
+	Status        string    `json:"status"`
+	ProntoEm      *string   `json:"pronto_em,omitempty"`
+	ChamadoEm     *string   `json:"chamado_em,omitempty"`
+	RechamadoEm   *string   `json:"rechamado_em,omitempty"`
+	RetiradoEm    *string   `json:"retirado_em,omitempty"`
+}
+
+func generateSenha(maxSeq int) (string, error) {
 	// A001 = 0, A999 = 998, B001 = 999, etc.
 	letterIndex := maxSeq / 999
 	number := (maxSeq % 999) + 1
 
 	if letterIndex >= 26 {
-		// If we exceed Z, wrap around (shouldn't happen in practice with 999*26 = 25974 tickets/day)
-		letterIndex = letterIndex % 26
+		// 26 letras * 999 = 25.974 senhas por dia/loja. Em vez de repetir
+		// senhas (o que violaria a unicidade), falha explicitamente.
+		return "", fmt.Errorf("limite diário de senhas atingido (máximo %d)", 26*999)
 	}
 
 	letter := rune('A' + letterIndex)
-	return string(letter) + fmt.Sprintf("%03d", number)
+	return string(letter) + fmt.Sprintf("%03d", number), nil
+}
+
+// senhaFromResult normaliza o retorno de GetNextSenhaNumber, que o sqlc
+// expõe como interface{} por causa do COALESCE/MAX.
+func senhaFromResult(maxSeqResult interface{}) int {
+	switch val := maxSeqResult.(type) {
+	case int64:
+		return int(val)
+	case int32:
+		return int(val)
+	case int:
+		return val
+	default:
+		return 0
+	}
 }
 
 func (h *Handler) generateNextSenha(ctx context.Context, lojaID uuid.UUID) (string, error) {
-	// Get max sequence number for today
-	today := pgtype.Date{Time: time.Now().UTC().Truncate(24 * time.Hour), Valid: true}
 	maxSeqResult, err := h.querier.GetNextSenhaNumber(ctx, querier.GetNextSenhaNumberParams{
 		LojaID:         lojaID,
-		DataReferencia: today,
+		DataReferencia: h.today(),
 	})
 	if err != nil {
 		return "", err
 	}
-
-	maxSeq := 0
-	if maxSeqResult != nil {
-		if val, ok := maxSeqResult.(int64); ok {
-			maxSeq = int(val)
-		} else if val, ok := maxSeqResult.(int32); ok {
-			maxSeq = int(val)
-		}
-	}
-
-	senha := generateSenha(maxSeq)
-
-	return senha, nil
+	return generateSenha(senhaFromResult(maxSeqResult))
 }
 
 func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +127,17 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid loja_id", http.StatusBadRequest)
 		return
 	}
+	if _, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, lojaID, "ticket.gerenciar"); err != nil {
+		status := ticketReadAuthorizationStatus(err)
+		if status == http.StatusForbidden {
+			http.Error(w, "Forbidden: insufficient permissions", status)
+		} else if status == http.StatusNotFound {
+			http.Error(w, "Loja not found", status)
+		} else {
+			http.Error(w, "Internal server error", status)
+		}
+		return
+	}
 
 	// Verify loja belongs to user's empresa
 	loja, err := h.querier.GetLoja(r.Context(), lojaID)
@@ -119,6 +148,10 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if loja.EmpresaID != claims.EmpresaID {
 		http.Error(w, "Loja not found", http.StatusNotFound)
+		return
+	}
+	if !loja.Ativo {
+		http.Error(w, "Cannot create tickets for an inactive store", http.StatusConflict)
 		return
 	}
 
@@ -158,16 +191,22 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Generate next senha
-	senha, err := h.generateNextSenha(r.Context(), lojaID)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to generate senha")
-		http.Error(w, "Failed to generate senha", http.StatusInternalServerError)
+	// Limite defensivo: evita criar um ticket com centenas de praças.
+	const maxPracasPerTicket = 20
+	if len(req.PracaIDs) > maxPracasPerTicket {
+		http.Error(w, fmt.Sprintf("At most %d praca_ids are allowed per ticket", maxPracasPerTicket), http.StatusBadRequest)
 		return
 	}
 
 	// Create ticket and ticket_pracas within transaction when db is available
 	if h.db != nil {
+		queries, ok := h.querier.(*querier.Queries)
+		if !ok {
+			log.Error().Msg("Querier does not support transactions")
+			http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
+			return
+		}
+
 		tx, err := h.db.Begin(r.Context())
 		if err != nil {
 			log.Error().Err(err).Msg("Failed to begin transaction")
@@ -176,8 +215,34 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		}
 		defer tx.Rollback(r.Context())
 
+		today := h.today()
+
+		// Serializa a geração de senha por loja+dia. Sem isso, duas
+		// requisições concorrentes leem o mesmo MAX e colidem na unicidade.
+		lockKey := lojaID.String() + ":" + today.Time.Format("2006-01-02")
+		if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`, lockKey); err != nil {
+			log.Error().Err(err).Msg("Failed to acquire senha generation lock")
+			http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
+			return
+		}
+
+		qtx := queries.WithTx(tx)
+		maxSeqResult, err := qtx.GetNextSenhaNumber(r.Context(), querier.GetNextSenhaNumberParams{
+			LojaID:         lojaID,
+			DataReferencia: today,
+		})
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to generate senha")
+			http.Error(w, "Failed to generate senha", http.StatusInternalServerError)
+			return
+		}
+		senha, err := generateSenha(senhaFromResult(maxSeqResult))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+
 		// Create ticket within transaction
-		today := pgtype.Date{Time: time.Now().UTC().Truncate(24 * time.Hour), Valid: true}
 		var ticketID uuid.UUID
 		err = tx.QueryRow(r.Context(),
 			`INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
@@ -213,16 +278,21 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Return full ticket with pracas
-		h.getTicketResponse(w, r, ticketID, claims.EmpresaID)
+		h.writeTicketResponse(w, r, ticketID)
 		return
 	}
 
 	// Fallback for tests without db connection
-	today := pgtype.Date{Time: time.Now().UTC().Truncate(24 * time.Hour), Valid: true}
+	senha, err := h.generateNextSenha(r.Context(), lojaID)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to generate senha")
+		http.Error(w, "Failed to generate senha", http.StatusInternalServerError)
+		return
+	}
 	ticket, err := h.querier.CreateTicket(r.Context(), querier.CreateTicketParams{
 		LojaID:         lojaID,
 		NumeroSenha:    senha,
-		DataReferencia: today,
+		DataReferencia: h.today(),
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to create ticket")
@@ -244,7 +314,7 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Return full ticket with pracas
-	h.getTicketResponse(w, r, ticket.ID, claims.EmpresaID)
+	h.writeTicketResponse(w, r, ticket.ID)
 }
 
 func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
@@ -261,15 +331,15 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify loja belongs to user's empresa
-	loja, err := h.querier.GetLoja(r.Context(), lojaID)
-	if err != nil {
-		log.Debug().Err(err).Str("loja_id", lojaIDStr).Msg("Loja not found")
-		http.Error(w, "Loja not found", http.StatusNotFound)
-		return
-	}
-	if loja.EmpresaID != claims.EmpresaID {
-		http.Error(w, "Loja not found", http.StatusNotFound)
+	if _, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, lojaID, "ticket.gerenciar"); err != nil {
+		status := ticketReadAuthorizationStatus(err)
+		message := "Internal server error"
+		if status == http.StatusForbidden {
+			message = "Forbidden: insufficient permissions"
+		} else if status == http.StatusNotFound {
+			message = "Loja not found"
+		}
+		http.Error(w, message, status)
 		return
 	}
 
@@ -358,6 +428,264 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// LookupOpenTicketForPraca resolves today's open ticket number only when that
+// ticket has an entry for the authorized plaza in the requested store.
+func (h *Handler) LookupOpenTicketForPraca(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.GetClaims(r); !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+	if err != nil {
+		http.Error(w, "Invalid loja_id", http.StatusBadRequest)
+		return
+	}
+	numero, valid := normalizeTicketNumber(chi.URLParam(r, "numero_senha"))
+	if !valid {
+		http.Error(w, "Invalid numero_senha", http.StatusBadRequest)
+		return
+	}
+
+	pracaID, err := uuid.Parse(chi.URLParam(r, "praca_id"))
+	if err != nil {
+		http.Error(w, "Invalid praca_id", http.StatusBadRequest)
+		return
+	}
+
+	today := h.today()
+	row, err := h.querier.GetOpenTicketForPracaByNumero(r.Context(), querier.GetOpenTicketForPracaByNumeroParams{
+		LojaID: lojaID, DataReferencia: today, NumeroSenha: numero, PracaID: pracaID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Open ticket not found for this plaza", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to look up open ticket for plaza")
+		http.Error(w, "Failed to look up ticket", http.StatusInternalServerError)
+		return
+	}
+	if row.LojaID != lojaID || row.PracaID != pracaID {
+		http.Error(w, "Open ticket not found for this plaza", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(TicketPracaLookupResponse{
+		TicketID: row.ID, LojaID: row.LojaID, TicketPracaID: row.TicketPracaID,
+		PracaID: row.PracaID, PracaNome: row.PracaNome, NumeroSenha: row.NumeroSenha,
+		TicketStatus: row.TicketStatus, Status: row.PracaStatus,
+		ProntoEm: formatTimePtr(row.ProntoEm), ChamadoEm: formatTimePtr(row.ChamadoEm),
+		RechamadoEm: formatTimePtr(row.RechamadoEm), RetiradoEm: formatTimePtr(row.RetiradoEm),
+	}); err != nil {
+		log.Error().Err(err).Msg("Failed to encode ticket plaza lookup")
+	}
+}
+
+// CallTicketForPraca registers an order number at the active plaza and calls
+// it on the public panel. Repeating the request for an already-called plaza is
+// idempotent; the same order can be added at another plaza later in the day.
+func (h *Handler) CallTicketForPraca(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+	if err != nil {
+		http.Error(w, "Invalid loja_id", http.StatusBadRequest)
+		return
+	}
+	pracaID, err := uuid.Parse(chi.URLParam(r, "praca_id"))
+	if err != nil {
+		http.Error(w, "Invalid praca_id", http.StatusBadRequest)
+		return
+	}
+	numero, valid := normalizeTicketNumber(chi.URLParam(r, "numero_senha"))
+	if !valid {
+		http.Error(w, "Invalid numero_senha", http.StatusBadRequest)
+		return
+	}
+	if h.db == nil {
+		log.Error().Msg("Database pool unavailable while calling ticket at plaza")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+
+	praca, err := h.querier.GetPraca(r.Context(), pracaID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Plaza not found", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to load plaza while calling ticket")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+	if praca.LojaID != lojaID {
+		http.Error(w, "Plaza not found in this store", http.StatusNotFound)
+		return
+	}
+	loja, err := h.querier.GetLoja(r.Context(), lojaID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Store not found", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to load store while calling ticket")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+	if loja.EmpresaID != claims.EmpresaID || !loja.Ativo || !praca.Ativa {
+		http.Error(w, "Plaza not found", http.StatusNotFound)
+		return
+	}
+
+	today := h.today()
+	tx, err := h.db.Begin(r.Context())
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to begin transaction for plaza ticket call")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	var ticketID uuid.UUID
+	err = tx.QueryRow(r.Context(), `
+		INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
+		VALUES ($1, $2, $3, 'ABERTO')
+		ON CONFLICT (loja_id, data_referencia, numero_senha) DO NOTHING
+		RETURNING id`, lojaID, numero, today).Scan(&ticketID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var ticketStatus string
+		err = tx.QueryRow(r.Context(), `
+			SELECT id, status FROM tickets
+			WHERE loja_id = $1 AND data_referencia = $2 AND numero_senha = $3
+			FOR UPDATE`, lojaID, today, numero).Scan(&ticketID, &ticketStatus)
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to lock existing ticket for plaza call")
+			http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+			return
+		}
+		if ticketStatus == "CANCELADO" {
+			http.Error(w, "Ticket is canceled", http.StatusConflict)
+			return
+		}
+		if ticketStatus == "FINALIZADO" {
+			if _, err := tx.Exec(r.Context(), `
+				UPDATE tickets SET status = 'ABERTO', finalizado_em = NULL, atualizado_em = NOW()
+				WHERE id = $1`, ticketID); err != nil {
+				log.Error().Err(err).Msg("Failed to reopen ticket for another plaza")
+				http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+				return
+			}
+		}
+	} else if err != nil {
+		log.Error().Err(err).Msg("Failed to create ticket for plaza call")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+
+	var ticketPracaID uuid.UUID
+	var plazaStatus string
+	var prontoEm, chamadoEm, rechamadoEm, retiradoEm pgtype.Timestamptz
+	err = tx.QueryRow(r.Context(), `
+		SELECT id, status, pronto_em, chamado_em, rechamado_em, retirado_em
+		FROM ticket_pracas WHERE ticket_id = $1 AND praca_id = $2 FOR UPDATE`, ticketID, pracaID).
+		Scan(&ticketPracaID, &plazaStatus, &prontoEm, &chamadoEm, &rechamadoEm, &retiradoEm)
+	calledNow := false
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(r.Context(), `
+			INSERT INTO ticket_pracas (ticket_id, praca_id, status, pronto_em, chamado_em)
+			VALUES ($1, $2, 'CHAMADO', NOW(), NOW())
+			RETURNING id, status, pronto_em, chamado_em, rechamado_em, retirado_em`, ticketID, pracaID).
+			Scan(&ticketPracaID, &plazaStatus, &prontoEm, &chamadoEm, &rechamadoEm, &retiradoEm)
+		calledNow = true
+	} else if err == nil {
+		switch plazaStatus {
+		case "RETIRADO":
+			// Re-call a previously withdrawn ticket at the same plaza: re-open it.
+			err = tx.QueryRow(r.Context(), `
+				UPDATE ticket_pracas
+				SET status = 'CHAMADO', chamado_em = NOW(), atualizado_em = NOW()
+				WHERE id = $1
+				RETURNING status, pronto_em, chamado_em, rechamado_em, retirado_em`, ticketPracaID).
+				Scan(&plazaStatus, &prontoEm, &chamadoEm, &rechamadoEm, &retiradoEm)
+			calledNow = err == nil
+		case "CHAMADO":
+			// An automatic retry after a lost response must not create a second call.
+		default:
+			err = tx.QueryRow(r.Context(), `
+				UPDATE ticket_pracas
+				SET status = 'CHAMADO', pronto_em = COALESCE(pronto_em, NOW()),
+				    chamado_em = NOW(), atualizado_em = NOW()
+				WHERE id = $1
+				RETURNING status, pronto_em, chamado_em, rechamado_em, retirado_em`, ticketPracaID).
+				Scan(&plazaStatus, &prontoEm, &chamadoEm, &rechamadoEm, &retiradoEm)
+			calledNow = err == nil
+		}
+	}
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to register ticket at plaza")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		log.Error().Err(err).Msg("Failed to commit plaza ticket call")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+	if calledNow {
+		h.eventHub.PublishEvent(lojaID, ticketID, ticketPracaID, pracaID, praca.Nome, numero,
+			"CHAMADO", events.EventPracaChamada, timePtr(chamadoEm), nil)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(TicketPracaLookupResponse{
+		TicketID: ticketID, LojaID: lojaID, TicketPracaID: ticketPracaID, PracaID: pracaID,
+		PracaNome: praca.Nome, NumeroSenha: numero, TicketStatus: "ABERTO", Status: plazaStatus,
+		ProntoEm: formatTimePtr(prontoEm), ChamadoEm: formatTimePtr(chamadoEm),
+		RechamadoEm: formatTimePtr(rechamadoEm), RetiradoEm: formatTimePtr(retiradoEm),
+	}); err != nil {
+		log.Error().Err(err).Msg("Failed to encode plaza ticket call response")
+	}
+}
+
+func isTicketNumber(value string) bool {
+	if len(value) != 4 || value[0] < 'A' || value[0] > 'Z' {
+		return false
+	}
+	for _, char := range value[1:] {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// normalizeTicketNumber aceita o formato gerado (A001) e também comandas
+// numéricas curtas usadas por algumas operações. O valor é sempre devolvido
+// em maiúsculas para que lookup e chamada concordem.
+func normalizeTicketNumber(raw string) (string, bool) {
+	value := strings.ToUpper(strings.TrimSpace(raw))
+	if value == "" || len(value) > 64 {
+		return "", false
+	}
+	if isTicketNumber(value) {
+		return value, true
+	}
+	if len(value) <= 6 {
+		for _, char := range value {
+			if char < '0' || char > '9' {
+				return "", false
+			}
+		}
+		return value, true
+	}
+	return "", false
+}
+
 func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.GetClaims(r)
 	if !ok {
@@ -372,11 +700,33 @@ func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.getTicketResponse(w, r, ticketID, claims.EmpresaID)
+	h.getTicketResponse(w, r, ticketID, claims.UsuarioID)
 }
 
-func (h *Handler) getTicketResponse(w http.ResponseWriter, r *http.Request, ticketID uuid.UUID, empresaID uuid.UUID) {
-	row, err := h.querier.GetTicketWithPracas(r.Context(), ticketID)
+func ticketReadAuthorizationStatus(err error) int {
+	switch {
+	case errors.Is(err, auth.ErrSemPermissaoTicket), errors.Is(err, auth.ErrSemPermissaoPraca):
+		return http.StatusForbidden
+	case errors.Is(err, auth.ErrLojaNaoEncontrada), errors.Is(err, auth.ErrLojaForaEscopo):
+		return http.StatusNotFound
+	default:
+		log.Error().Err(err).Msg("Failed to authorize ticket read")
+		return http.StatusInternalServerError
+	}
+}
+
+func (h *Handler) getTicketResponse(w http.ResponseWriter, r *http.Request, ticketID uuid.UUID, usuarioID uuid.UUID) {
+	if err := h.authSvc.CheckTicketManagementPermission(r.Context(), usuarioID); err != nil {
+		status := ticketReadAuthorizationStatus(err)
+		if status == http.StatusForbidden {
+			http.Error(w, "Forbidden: insufficient permissions", status)
+		} else {
+			http.Error(w, "Internal server error", status)
+		}
+		return
+	}
+
+	row, err := h.querier.GetTicket(r.Context(), ticketID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Ticket not found", http.StatusNotFound)
@@ -387,13 +737,145 @@ func (h *Handler) getTicketResponse(w http.ResponseWriter, r *http.Request, tick
 		return
 	}
 
-	// Verify ticket belongs to user's empresa via loja
-	loja, err := h.querier.GetLoja(r.Context(), row.LojaID)
-	if err != nil || loja.EmpresaID != empresaID {
-		http.Error(w, "Ticket not found", http.StatusNotFound)
+	if _, err := h.authSvc.AuthorizeLojaRead(r.Context(), usuarioID, row.LojaID, "ticket.gerenciar"); err != nil {
+		status := ticketReadAuthorizationStatus(err)
+		message := "Internal server error"
+		if status == http.StatusForbidden {
+			message = "Forbidden: insufficient permissions"
+		} else if status == http.StatusNotFound {
+			message = "Ticket not found"
+		}
+		http.Error(w, message, status)
+		return
+	}
+	h.writeTicketResponseFromRow(w, r, row)
+}
+
+// writeTicketResponse is for callers that already enforce their own authorization
+// policy, such as create and per-plaza operation handlers.
+func (h *Handler) writeTicketResponse(w http.ResponseWriter, r *http.Request, ticketID uuid.UUID) {
+	row, err := h.querier.GetTicket(r.Context(), ticketID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Ticket not found", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to get ticket for response")
+		http.Error(w, "Failed to get ticket", http.StatusInternalServerError)
+		return
+	}
+	h.writeTicketResponseFromRow(w, r, row)
+}
+
+func (h *Handler) GetTicketHistoryByPraca(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
+	pracaIDStr := chi.URLParam(r, "praca_id")
+	pracaID, err := uuid.Parse(pracaIDStr)
+	if err != nil {
+		http.Error(w, "Invalid praca_id", http.StatusBadRequest)
+		return
+	}
+
+	// Get date range from query params (default to today)
+	startDateStr := r.URL.Query().Get("start_date")
+	endDateStr := r.URL.Query().Get("end_date")
+
+	var startDate, endDate pgtype.Date
+	today := h.today()
+
+	if startDateStr != "" {
+		if t, err := time.Parse("2006-01-02", startDateStr); err == nil {
+			startDate = pgtype.Date{Time: t, Valid: true}
+		} else {
+			startDate = today
+		}
+	} else {
+		startDate = today
+	}
+
+	if endDateStr != "" {
+		if t, err := time.Parse("2006-01-02", endDateStr); err == nil {
+			endDate = pgtype.Date{Time: t, Valid: true}
+		} else {
+			endDate = today
+		}
+	} else {
+		endDate = today
+	}
+
+	// Verify access to praca
+	praca, err := h.querier.GetPraca(r.Context(), pracaID)
+	if err != nil {
+		http.Error(w, "Praca not found", http.StatusNotFound)
+		return
+	}
+
+	// O loja_id do path precisa corresponder à loja real da praça.
+	lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+	if err != nil || lojaID != praca.LojaID {
+		http.Error(w, "Praca not found", http.StatusNotFound)
+		return
+	}
+
+	loja, err := h.querier.GetLoja(r.Context(), praca.LojaID)
+	if err != nil || loja.EmpresaID != claims.EmpresaID {
+		http.Error(w, "Praca not found", http.StatusNotFound)
+		return
+	}
+
+	history, err := h.querier.GetTicketHistoryByPraca(r.Context(), querier.GetTicketHistoryByPracaParams{
+		PracaID:          pracaID,
+		DataReferencia:   startDate,
+		DataReferencia_2: endDate,
+	})
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to get ticket history")
+		http.Error(w, "Failed to get ticket history", http.StatusInternalServerError)
+		return
+	}
+
+	type HistoryItem struct {
+		TicketID       uuid.UUID `json:"ticket_id"`
+		TicketPracaID  uuid.UUID `json:"ticket_praca_id"`
+		PracaID        uuid.UUID `json:"praca_id"`
+		Status         string    `json:"status"`
+		NumeroSenha    string    `json:"numero_senha"`
+		DataReferencia string    `json:"data_referencia"`
+		TicketStatus   string    `json:"ticket_status"`
+		ProntoEm       *string   `json:"pronto_em,omitempty"`
+		ChamadoEm      *string   `json:"chamado_em,omitempty"`
+		RechamadoEm    *string   `json:"rechamado_em,omitempty"`
+		RetiradoEm     *string   `json:"retirado_em,omitempty"`
+	}
+
+	response := make([]HistoryItem, len(history))
+	for i, h := range history {
+		response[i] = HistoryItem{
+			TicketID:       h.TicketID,
+			TicketPracaID:  h.ID,
+			PracaID:        h.PracaID,
+			Status:         h.Status,
+			NumeroSenha:    h.NumeroSenha,
+			DataReferencia: h.DataReferencia.Time.Format("2006-01-02"),
+			TicketStatus:   h.TicketStatus,
+			ProntoEm:       formatTimePtr(h.ProntoEm),
+			ChamadoEm:      formatTimePtr(h.ChamadoEm),
+			RechamadoEm:    formatTimePtr(h.RechamadoEm),
+			RetiradoEm:     formatTimePtr(h.RetiradoEm),
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+func (h *Handler) writeTicketResponseFromRow(w http.ResponseWriter, r *http.Request, row querier.Ticket) {
+	ticketID := row.ID
 	// Build pracas response
 	pracas := []TicketPracaResponse{}
 	ticketPracas, err := h.querier.ListTicketPracasByTicket(r.Context(), ticketID)
@@ -407,8 +889,9 @@ func (h *Handler) getTicketResponse(w http.ResponseWriter, r *http.Request, tick
 		// Get praca details
 		praca, err := h.querier.GetPraca(r.Context(), tp.PracaID)
 		if err != nil {
-			log.Error().Err(err).Str("praca_id", tp.PracaID.String()).Msg("Failed to get praca")
-			continue
+			log.Error().Err(err).Str("praca_id", tp.PracaID.String()).Msg("Failed to get ticket praca")
+			http.Error(w, "Failed to get ticket pracas", http.StatusInternalServerError)
+			return
 		}
 
 		pracas = append(pracas, TicketPracaResponse{
@@ -539,7 +1022,7 @@ func (h *Handler) TicketPronto(w http.ResponseWriter, r *http.Request) {
 		nil,
 	)
 
-	h.getTicketResponse(w, r, ticketID, claims.EmpresaID)
+	h.writeTicketResponse(w, r, ticketID)
 }
 
 func (h *Handler) TicketRechamar(w http.ResponseWriter, r *http.Request) {
@@ -640,7 +1123,7 @@ func (h *Handler) TicketRechamar(w http.ResponseWriter, r *http.Request) {
 		timePtr(tp.RechamadoEm),
 	)
 
-	h.getTicketResponse(w, r, ticketID, claims.EmpresaID)
+	h.writeTicketResponse(w, r, ticketID)
 }
 
 func (h *Handler) TicketRetirar(w http.ResponseWriter, r *http.Request) {
@@ -773,7 +1256,7 @@ func (h *Handler) TicketRetirar(w http.ResponseWriter, r *http.Request) {
 		)
 	}
 
-	h.getTicketResponse(w, r, ticketID, claims.EmpresaID)
+	h.writeTicketResponse(w, r, ticketID)
 }
 
 func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
@@ -783,9 +1266,15 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check permission ticket.gerenciar
-	if !claims.HasPermissao("ticket.gerenciar") {
-		http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
+	// Rejeita quem não tem nenhuma concessão administrativa de ticket antes de
+	// resolver o ID, para não revelar a existência de tickets arbitrários.
+	if err := h.authSvc.CheckTicketManagementPermission(r.Context(), claims.UsuarioID); err != nil {
+		status := ticketReadAuthorizationStatus(err)
+		if status == http.StatusForbidden {
+			http.Error(w, "Forbidden: insufficient permissions", status)
+		} else {
+			http.Error(w, "Internal server error", status)
+		}
 		return
 	}
 
@@ -808,9 +1297,17 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	loja, err := h.querier.GetLoja(r.Context(), ticket.LojaID)
-	if err != nil || loja.EmpresaID != claims.EmpresaID {
-		http.Error(w, "Ticket not found", http.StatusNotFound)
+	// Autorização por escopo de loja: um gestor restrito à loja A não pode
+	// cancelar tickets da loja B, mesmo dentro da mesma empresa.
+	if _, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, ticket.LojaID, "ticket.gerenciar"); err != nil {
+		status := ticketReadAuthorizationStatus(err)
+		message := "Internal server error"
+		if status == http.StatusForbidden {
+			message = "Forbidden: insufficient permissions"
+		} else if status == http.StatusNotFound {
+			message = "Ticket not found"
+		}
+		http.Error(w, message, status)
 		return
 	}
 
@@ -864,7 +1361,7 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 		)
 	}
 
-	h.getTicketResponse(w, r, ticketID, claims.EmpresaID)
+	h.writeTicketResponse(w, r, ticketID)
 }
 
 func (h *Handler) toTicketResponse(t querier.Ticket, pracas []TicketPracaResponse) TicketResponse {

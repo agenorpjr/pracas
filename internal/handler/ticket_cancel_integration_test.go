@@ -93,7 +93,8 @@ func (s *TicketCancelIntegrationSuite) SetupSuite() {
 	}
 
 	publicRouter := chi.NewRouter()
-	s.h.RegisterPublicoRoutes(publicRouter)
+	publicRouter.Get("/api/v1/publico/painel/{loja_id}", s.h.GetPublicoPainel)
+	publicRouter.Get("/api/v1/publico/painel/{loja_id}/stream", s.h.StreamPublicoPainel)
 	s.server = httptest.NewServer(publicRouter)
 }
 

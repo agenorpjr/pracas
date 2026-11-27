@@ -108,3 +108,38 @@ func GetPracaAccess(r *http.Request) (*PracaAccessResult, bool) {
 	result, ok := r.Context().Value(ContextKeyPracaAccess).(*PracaAccessResult)
 	return result, ok
 }
+
+// RequirePainelAccess checks the current database grant and store scope before
+// serving either a panel snapshot or its SSE stream.
+func RequirePainelAccess(service *AuthorizationService) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims, ok := GetClaims(r)
+			if !ok {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			lojaID, err := uuid.Parse(chi.URLParam(r, "loja_id"))
+			if err != nil {
+				http.Error(w, "Invalid loja_id", http.StatusBadRequest)
+				return
+			}
+			_, err = service.AuthorizePainelRead(r.Context(), claims.UsuarioID, lojaID)
+			if err != nil {
+				switch {
+				case errors.Is(err, ErrSemPermissaoPainel):
+					http.Error(w, "Forbidden", http.StatusForbidden)
+				case errors.Is(err, ErrLojaNaoEncontrada), errors.Is(err, ErrLojaForaEscopo), errors.Is(err, ErrLojaInativa):
+					http.Error(w, "Loja not found", http.StatusNotFound)
+				case errors.Is(err, ErrUsuarioInativo), errors.Is(err, ErrEmpresaInativa):
+					http.Error(w, "Forbidden", http.StatusForbidden)
+				default:
+					log.Error().Err(err).Msg("Failed to authorize panel access")
+					http.Error(w, "Internal server error", http.StatusInternalServerError)
+				}
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

@@ -7,6 +7,7 @@ package querier
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -136,6 +137,61 @@ func (q *Queries) GetUsuarioByEmailOnly(ctx context.Context, email string) (Usua
 		&i.AtualizadoEm,
 	)
 	return i, err
+}
+
+const getUsuariosByEmail = `-- name: GetUsuariosByEmail :many
+SELECT u.id, u.empresa_id, u.loja_id, u.nome, u.email, u.senha_hash, u.ativo, u.criado_em, u.atualizado_em,
+       e.codigo AS empresa_codigo
+FROM usuarios u
+JOIN empresas e ON e.id = u.empresa_id
+WHERE lower(u.email) = lower($1)
+ORDER BY u.criado_em, u.id
+`
+
+type GetUsuariosByEmailRow struct {
+	ID            uuid.UUID   `json:"id"`
+	EmpresaID     uuid.UUID   `json:"empresa_id"`
+	LojaID        pgtype.UUID `json:"loja_id"`
+	Nome          string      `json:"nome"`
+	Email         string      `json:"email"`
+	SenhaHash     string      `json:"senha_hash"`
+	Ativo         bool        `json:"ativo"`
+	CriadoEm      time.Time   `json:"criado_em"`
+	AtualizadoEm  time.Time   `json:"atualizado_em"`
+	EmpresaCodigo string      `json:"empresa_codigo"`
+}
+
+// Login multi-tenant: retorna todos os usuários com o e-mail (case-insensitive)
+// junto do código da empresa, para desambiguar quando o e-mail se repete entre tenants.
+func (q *Queries) GetUsuariosByEmail(ctx context.Context, lower string) ([]GetUsuariosByEmailRow, error) {
+	rows, err := q.db.Query(ctx, getUsuariosByEmail, lower)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUsuariosByEmailRow{}
+	for rows.Next() {
+		var i GetUsuariosByEmailRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmpresaID,
+			&i.LojaID,
+			&i.Nome,
+			&i.Email,
+			&i.SenhaHash,
+			&i.Ativo,
+			&i.CriadoEm,
+			&i.AtualizadoEm,
+			&i.EmpresaCodigo,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUsuarios = `-- name: ListUsuarios :many

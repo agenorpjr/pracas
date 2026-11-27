@@ -144,32 +144,52 @@ func (m *mockTicketQuerier) GetChamadosByPraca(ctx context.Context, pracaID uuid
 	return nil, nil
 }
 
-func (m *mockTicketQuerier) CreateTicket(ctx context.Context, arg querier.CreateTicketParams) (querier.Ticket, error) {
+func (m *mockTicketQuerier) CreateTicket(ctx context.Context, arg querier.CreateTicketParams) (querier.CreateTicketRow, error) {
 	if m.err != nil {
-		return querier.Ticket{}, m.err
+		return querier.CreateTicketRow{}, m.err
 	}
 	now := time.Now()
-	ticket := querier.Ticket{
+	ticket := querier.CreateTicketRow{
 		ID:             uuid.New(),
 		LojaID:         arg.LojaID,
 		NumeroSenha:    arg.NumeroSenha,
 		DataReferencia: arg.DataReferencia,
 		Status:         "ABERTO",
+		Sequencia:      arg.Sequencia,
 		CriadoEm:       now,
 		AtualizadoEm:   now,
 	}
-	m.ticket = &ticket
+	m.ticket = &querier.Ticket{
+		ID:             ticket.ID,
+		LojaID:         ticket.LojaID,
+		NumeroSenha:    ticket.NumeroSenha,
+		DataReferencia: ticket.DataReferencia,
+		Status:         ticket.Status,
+		Sequencia:      ticket.Sequencia,
+		CriadoEm:       ticket.CriadoEm,
+		AtualizadoEm:   ticket.AtualizadoEm,
+	}
 	return ticket, nil
 }
 
-func (m *mockTicketQuerier) GetTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+func (m *mockTicketQuerier) GetTicket(ctx context.Context, id uuid.UUID) (querier.GetTicketRow, error) {
 	if m.ticketReadErr != nil {
-		return querier.Ticket{}, m.ticketReadErr
+		return querier.GetTicketRow{}, m.ticketReadErr
 	}
 	if m.ticket != nil && m.ticket.ID == id {
-		return *m.ticket, nil
+		return querier.GetTicketRow{
+			ID:             m.ticket.ID,
+			LojaID:         m.ticket.LojaID,
+			NumeroSenha:    m.ticket.NumeroSenha,
+			DataReferencia: m.ticket.DataReferencia,
+			Status:         m.ticket.Status,
+			Sequencia:      m.ticket.Sequencia,
+			CriadoEm:       m.ticket.CriadoEm,
+			AtualizadoEm:   m.ticket.AtualizadoEm,
+			FinalizadoEm:   m.ticket.FinalizadoEm,
+		}, nil
 	}
-	return querier.Ticket{}, pgx.ErrNoRows
+	return querier.GetTicketRow{}, pgx.ErrNoRows
 }
 
 func (m *mockTicketQuerier) GetTicketWithPracas(ctx context.Context, id uuid.UUID) (querier.GetTicketWithPracasRow, error) {
@@ -188,7 +208,7 @@ func (m *mockTicketQuerier) GetTicketWithPracas(ctx context.Context, id uuid.UUI
 	return querier.GetTicketWithPracasRow{}, pgx.ErrNoRows
 }
 
-func (m *mockTicketQuerier) ListTicketsByLoja(ctx context.Context, arg querier.ListTicketsByLojaParams) ([]querier.Ticket, error) {
+func (m *mockTicketQuerier) ListTicketsByLoja(ctx context.Context, arg querier.ListTicketsByLojaParams) ([]querier.ListTicketsByLojaRow, error) {
 	if m.ticketReadErr != nil {
 		return nil, m.ticketReadErr
 	}
@@ -196,13 +216,28 @@ func (m *mockTicketQuerier) ListTicketsByLoja(ctx context.Context, arg querier.L
 		return nil, m.err
 	}
 
-	var all []querier.Ticket
+	var source []querier.Ticket
 	if m.tickets != nil {
-		all = m.tickets
+		source = m.tickets
 	} else if m.ticket != nil {
-		all = []querier.Ticket{*m.ticket}
+		source = []querier.Ticket{*m.ticket}
 	} else {
-		return []querier.Ticket{}, nil
+		return []querier.ListTicketsByLojaRow{}, nil
+	}
+
+	all := make([]querier.ListTicketsByLojaRow, len(source))
+	for i, t := range source {
+		all[i] = querier.ListTicketsByLojaRow{
+			ID:             t.ID,
+			LojaID:         t.LojaID,
+			NumeroSenha:    t.NumeroSenha,
+			DataReferencia: t.DataReferencia,
+			Status:         t.Status,
+			Sequencia:      t.Sequencia,
+			CriadoEm:       t.CriadoEm,
+			AtualizadoEm:   t.AtualizadoEm,
+			FinalizadoEm:   t.FinalizadoEm,
+		}
 	}
 
 	start := int(arg.Offset)
@@ -255,39 +290,67 @@ func (m *mockTicketQuerier) GetTicketHistoryByPraca(ctx context.Context, arg que
 	return nil, nil
 }
 
-func (m *mockTicketQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+func (m *mockTicketQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.GetTicketForUpdateRow, error) {
 	if m.err != nil {
-		return querier.Ticket{}, m.err
+		return querier.GetTicketForUpdateRow{}, m.err
 	}
 	if m.ticket != nil && m.ticket.ID == id {
-		return *m.ticket, nil
+		return querier.GetTicketForUpdateRow{
+			ID:             m.ticket.ID,
+			LojaID:         m.ticket.LojaID,
+			NumeroSenha:    m.ticket.NumeroSenha,
+			DataReferencia: m.ticket.DataReferencia,
+			Status:         m.ticket.Status,
+			Sequencia:      m.ticket.Sequencia,
+			CriadoEm:       m.ticket.CriadoEm,
+			AtualizadoEm:   m.ticket.AtualizadoEm,
+			FinalizadoEm:   m.ticket.FinalizadoEm,
+		}, nil
 	}
-	return querier.Ticket{}, pgx.ErrNoRows
+	return querier.GetTicketForUpdateRow{}, pgx.ErrNoRows
 }
 
-func (m *mockTicketQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+func (m *mockTicketQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.CancelTicketRow, error) {
 	if m.err != nil {
-		return querier.Ticket{}, m.err
+		return querier.CancelTicketRow{}, m.err
 	}
 	if m.ticket != nil && m.ticket.ID == id && m.ticket.Status == "ABERTO" {
 		m.ticket.Status = "CANCELADO"
 		m.ticket.AtualizadoEm = time.Now()
-		return *m.ticket, nil
+		return querier.CancelTicketRow{
+			ID:             m.ticket.ID,
+			LojaID:         m.ticket.LojaID,
+			NumeroSenha:    m.ticket.NumeroSenha,
+			DataReferencia: m.ticket.DataReferencia,
+			Status:         m.ticket.Status,
+			CriadoEm:       m.ticket.CriadoEm,
+			AtualizadoEm:   m.ticket.AtualizadoEm,
+			FinalizadoEm:   m.ticket.FinalizadoEm,
+		}, nil
 	}
-	return querier.Ticket{}, pgx.ErrNoRows
+	return querier.CancelTicketRow{}, pgx.ErrNoRows
 }
 
-func (m *mockTicketQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+func (m *mockTicketQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.FinalizeTicketRow, error) {
 	if m.err != nil {
-		return querier.Ticket{}, m.err
+		return querier.FinalizeTicketRow{}, m.err
 	}
 	if m.ticket != nil && m.ticket.ID == id && m.ticket.Status == "ABERTO" {
 		m.ticket.Status = "FINALIZADO"
 		m.ticket.FinalizadoEm = pgtype.Timestamptz{Time: time.Now(), Valid: true}
 		m.ticket.AtualizadoEm = time.Now()
-		return *m.ticket, nil
+		return querier.FinalizeTicketRow{
+			ID:             m.ticket.ID,
+			LojaID:         m.ticket.LojaID,
+			NumeroSenha:    m.ticket.NumeroSenha,
+			DataReferencia: m.ticket.DataReferencia,
+			Status:         m.ticket.Status,
+			CriadoEm:       m.ticket.CriadoEm,
+			AtualizadoEm:   m.ticket.AtualizadoEm,
+			FinalizadoEm:   m.ticket.FinalizadoEm,
+		}, nil
 	}
-	return querier.Ticket{}, pgx.ErrNoRows
+	return querier.FinalizeTicketRow{}, pgx.ErrNoRows
 }
 
 func (m *mockTicketQuerier) CreateTicketPraca(ctx context.Context, arg querier.CreateTicketPracaParams) (querier.TicketPraca, error) {
@@ -476,22 +539,46 @@ func (m *mockTicketQuerier) DeletePraca(ctx context.Context, arg querier.DeleteP
 }
 
 // Implement all remaining required methods from Querier interface
-func (m *mockTicketQuerier) CreateEmpresa(ctx context.Context, arg querier.CreateEmpresaParams) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockTicketQuerier) CreateEmpresa(ctx context.Context, arg querier.CreateEmpresaParams) (querier.CreateEmpresaRow, error) {
+	return querier.CreateEmpresaRow{}, nil
 }
-func (m *mockTicketQuerier) GetEmpresa(ctx context.Context, id uuid.UUID) (querier.Empresa, error) {
-	return querier.Empresa{ID: id, Ativo: true}, nil
+func (m *mockTicketQuerier) GetEmpresa(ctx context.Context, id uuid.UUID) (querier.GetEmpresaRow, error) {
+	return querier.GetEmpresaRow{ID: id, Ativo: true}, nil
 }
-func (m *mockTicketQuerier) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockTicketQuerier) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (querier.GetEmpresaByCNPJRow, error) {
+	return querier.GetEmpresaByCNPJRow{}, nil
 }
-func (m *mockTicketQuerier) ListEmpresas(ctx context.Context, arg querier.ListEmpresasParams) ([]querier.Empresa, error) {
+func (m *mockTicketQuerier) GetEmpresaByCodigo(ctx context.Context, lower string) (querier.GetEmpresaByCodigoRow, error) {
+	return querier.GetEmpresaByCodigoRow{}, nil
+}
+func (m *mockTicketQuerier) ListEmpresas(ctx context.Context, arg querier.ListEmpresasParams) ([]querier.ListEmpresasRow, error) {
 	return nil, nil
 }
-func (m *mockTicketQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockTicketQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.UpdateEmpresaRow, error) {
+	return querier.UpdateEmpresaRow{}, nil
 }
 func (m *mockTicketQuerier) DeleteEmpresa(ctx context.Context, id uuid.UUID) error { return nil }
+func (m *mockTicketQuerier) GetUsuariosByEmail(ctx context.Context, lower string) ([]querier.GetUsuariosByEmailRow, error) {
+	return nil, nil
+}
+func (m *mockTicketQuerier) CreateSessao(ctx context.Context, arg querier.CreateSessaoParams) (querier.Sesso, error) {
+	return querier.Sesso{}, nil
+}
+func (m *mockTicketQuerier) GetSessaoByJTI(ctx context.Context, jti string) (querier.Sesso, error) {
+	return querier.Sesso{}, nil
+}
+func (m *mockTicketQuerier) GetSessoesByUsuario(ctx context.Context, arg querier.GetSessoesByUsuarioParams) ([]querier.Sesso, error) {
+	return nil, nil
+}
+func (m *mockTicketQuerier) RevogarSessao(ctx context.Context, arg querier.RevogarSessaoParams) error {
+	return nil
+}
+func (m *mockTicketQuerier) RevogarTodasSessoesUsuario(ctx context.Context, usuarioID uuid.UUID) error {
+	return nil
+}
+func (m *mockTicketQuerier) DeleteSessoesExpiradas(ctx context.Context) error {
+	return nil
+}
 func (m *mockTicketQuerier) CreateLoja(ctx context.Context, arg querier.CreateLojaParams) (querier.Loja, error) {
 	return querier.Loja{}, nil
 }
@@ -520,6 +607,9 @@ func (m *mockTicketQuerier) UpdateUsuario(ctx context.Context, arg querier.Updat
 	return querier.Usuario{}, nil
 }
 func (m *mockTicketQuerier) UpdateUsuarioSenha(ctx context.Context, arg querier.UpdateUsuarioSenhaParams) error {
+	return nil
+}
+func (m *mockTicketQuerier) RemovePapelByNomeFromUsuario(ctx context.Context, arg querier.RemovePapelByNomeFromUsuarioParams) error {
 	return nil
 }
 func (m *mockTicketQuerier) DeleteUsuario(ctx context.Context, arg querier.DeleteUsuarioParams) error {
@@ -615,6 +705,26 @@ func (m *mockTicketQuerier) ListPracasByUsuario(ctx context.Context, usuarioID u
 	return nil, nil
 }
 
+func (m *mockTicketQuerier) CountActivePracasByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockTicketQuerier) CountActiveTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockTicketQuerier) CountActiveTicketPracasByPraca(ctx context.Context, pracaID uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockTicketQuerier) GetLojaByCodigoAndEmpresaExclude(ctx context.Context, arg querier.GetLojaByCodigoAndEmpresaExcludeParams) (querier.Loja, error) {
+	return querier.Loja{}, pgx.ErrNoRows
+}
+
+func (m *mockTicketQuerier) GetNextSenhaNumberTyped(ctx context.Context, arg querier.GetNextSenhaNumberTypedParams) (int32, error) {
+	return 1, nil
+}
+
 var _ querier.Querier = (*mockTicketQuerier)(nil)
 
 func makeTicketRequest(t *testing.T, method, path string, body interface{}, token string, claims ...*auth.Claims) (*httptest.ResponseRecorder, *http.Request) {
@@ -676,7 +786,7 @@ func TestCreateTicket_Success(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"ticket.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -744,7 +854,7 @@ func TestCreateTicket_LojaFromOtherEmpresa_Returns404(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"ticket.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -795,7 +905,7 @@ func TestGetTicket_Success(t *testing.T) {
 		},
 		hasPermissao: true,
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -852,7 +962,7 @@ func TestGetTicket_FromOtherEmpresa_Returns404(t *testing.T) {
 		},
 		hasPermissao: true,
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -920,7 +1030,7 @@ func TestTicketPronto_Success(t *testing.T) {
 		},
 		hasPermissao: true,
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"ticket.operar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -995,7 +1105,7 @@ func TestTicketPronto_NotPending_Returns409(t *testing.T) {
 		},
 		hasPermissao: true,
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"ticket.operar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -1071,7 +1181,7 @@ func TestTicketRetirar_FinalizesTicket_WhenAllRetiradas(t *testing.T) {
 		hasPermissao: true,
 		allRetiradas: true,
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"ticket.operar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -1126,7 +1236,7 @@ func TestCancelTicket_Success(t *testing.T) {
 		},
 		hasPermissao: true,
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"ticket.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -1177,7 +1287,7 @@ func TestCancelTicket_WithoutPermission_Returns403(t *testing.T) {
 		},
 		hasPermissao: false,
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
@@ -1224,7 +1334,7 @@ func TestCancelTicket_Finalized_Returns409(t *testing.T) {
 		},
 		hasPermissao: true,
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"ticket.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,

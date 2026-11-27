@@ -97,7 +97,7 @@ pull_images() {
 run_migrations() {
     if [[ "$RUN_MIGRATIONS" == true ]]; then
         log_info "Running database migrations..."
-        docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" run --rm api goose -dir /migrations postgres "$DATABASE_URL" up
+        docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" run --rm migrate up
     fi
 }
 

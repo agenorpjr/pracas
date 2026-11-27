@@ -36,8 +36,8 @@ func TestGetPracaOperacaoContextUsesAuthorizedStoreAndPlaza(t *testing.T) {
 		loja:  &querier.Loja{ID: lojaID, EmpresaID: companyID, Nome: "Centro", Codigo: "CTR", Ativo: true},
 		praca: &querier.Praca{ID: pracaID, LojaID: lojaID, Nome: "Bebidas", Ativa: true},
 	}
-	jwt := auth.NewJWTManager("ticket-lookup-test-secret", time.Hour)
-	token, err := jwt.Generate(usuarioID, companyID, nil, []string{"ADMIN"}, nil)
+	jwt := auth.NewJWTManager("ticket-lookup-test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, err := jwt.GenerateAccessToken(usuarioID, companyID, nil, []string{"ADMIN"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,8 +76,8 @@ func TestLookupOpenTicketForPracaUsesAuthorizedScopeAndToday(t *testing.T) {
 			TicketPracaID: ticketPracaID, PracaID: pracaID, PracaStatus: "PENDENTE", PracaNome: "Bebidas",
 		},
 	}
-	jwt := auth.NewJWTManager("ticket-lookup-test-secret", time.Hour)
-	token, err := jwt.Generate(usuarioID, companyID, nil, []string{"ADMIN"}, nil)
+	jwt := auth.NewJWTManager("ticket-lookup-test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, err := jwt.GenerateAccessToken(usuarioID, companyID, nil, []string{"ADMIN"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +121,8 @@ func TestLookupOpenTicketForPracaErrors(t *testing.T) {
 				praca:     &querier.Praca{ID: pracaID, LojaID: lojaID, Nome: "Bebidas", Ativa: true},
 				lookupErr: tt.lookupErr, lookupResult: tt.result,
 			}
-			jwt := auth.NewJWTManager("ticket-lookup-test-secret", time.Hour)
-			token, err := jwt.Generate(usuarioID, companyID, nil, []string{"ADMIN"}, nil)
+			jwt := auth.NewJWTManager("ticket-lookup-test-secret", 15*time.Minute, 7*24*time.Hour)
+			token, err := jwt.GenerateAccessToken(usuarioID, companyID, nil, []string{"ADMIN"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +144,7 @@ func TestLookupOpenTicketForPracaRequiresSession(t *testing.T) {
 		loja:  &querier.Loja{Ativo: true},
 		praca: &querier.Praca{Ativa: true},
 	}
-	jwt := auth.NewJWTManager("ticket-lookup-test-secret", time.Hour)
+	jwt := auth.NewJWTManager("ticket-lookup-test-secret", 15*time.Minute, 7*24*time.Hour)
 	router := ticketLookupRouter(q, jwt)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/lojas/"+uuid.NewString()+"/pracas/"+uuid.NewString()+"/tickets/A001", nil))

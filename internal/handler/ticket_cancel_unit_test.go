@@ -70,7 +70,7 @@ func newCancelFixture(t *testing.T, status string) *cancelFixture {
 		hasPermissao: true,
 	}
 
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	f.token, _ = jwtManager.Generate(f.usuarioID, f.empresaID, nil, []string{"ADMIN"}, []string{"ticket.gerenciar", "ticket.operar"})
 	f.claims = &auth.Claims{
 		UsuarioID:  f.usuarioID,

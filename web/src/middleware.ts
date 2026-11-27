@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server"
 
 const PUBLIC_PATHS = ["/"]
 const PROTECTED_PREFIXES = ["/dashboard", "/operacao", "/painel", "/publico"]
-const AUTH_COOKIE = "auth_token"
+const ACCESS_TOKEN_COOKIE = "access_token"
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
@@ -24,7 +24,7 @@ export async function middleware(request: NextRequest) {
   // Checagem rápida de presença do cookie. A validade do JWT continua sendo
   // verificada no backend e nas páginas via getMeAction; aqui evitamos apenas
   // renderizar uma página protegida sem sessão nenhuma.
-  if (!request.cookies.get(AUTH_COOKIE)?.value) {
+  if (!request.cookies.get(ACCESS_TOKEN_COOKIE)?.value) {
     const loginUrl = request.nextUrl.clone()
     loginUrl.pathname = "/"
     loginUrl.search = ""

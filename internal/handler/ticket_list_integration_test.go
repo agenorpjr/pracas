@@ -72,7 +72,7 @@ func (s *TicketListIntegrationSuite) SetupSuite() {
 	}
 
 	s.q = querier.New(s.db)
-	s.jwtManager = auth.NewJWTManager("chamada-pracas-secret-key-change-in-production", 24*time.Hour)
+	s.jwtManager = auth.NewJWTManager("chamada-pracas-secret-key-change-in-production", 15*time.Minute, 7*24*time.Hour)
 	s.h = NewHandler(s.q, s.jwtManager, s.db)
 
 	s.seedData()

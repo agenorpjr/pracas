@@ -192,22 +192,46 @@ func (m *mockPracaQuerier) DeletePraca(ctx context.Context, arg querier.DeletePr
 }
 
 // Implement all required methods from Querier interface
-func (m *mockPracaQuerier) CreateEmpresa(ctx context.Context, arg querier.CreateEmpresaParams) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockPracaQuerier) CreateEmpresa(ctx context.Context, arg querier.CreateEmpresaParams) (querier.CreateEmpresaRow, error) {
+	return querier.CreateEmpresaRow{}, nil
 }
-func (m *mockPracaQuerier) GetEmpresa(ctx context.Context, id uuid.UUID) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockPracaQuerier) GetEmpresa(ctx context.Context, id uuid.UUID) (querier.GetEmpresaRow, error) {
+	return querier.GetEmpresaRow{}, nil
 }
-func (m *mockPracaQuerier) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockPracaQuerier) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (querier.GetEmpresaByCNPJRow, error) {
+	return querier.GetEmpresaByCNPJRow{}, nil
 }
-func (m *mockPracaQuerier) ListEmpresas(ctx context.Context, arg querier.ListEmpresasParams) ([]querier.Empresa, error) {
+func (m *mockPracaQuerier) GetEmpresaByCodigo(ctx context.Context, lower string) (querier.GetEmpresaByCodigoRow, error) {
+	return querier.GetEmpresaByCodigoRow{}, nil
+}
+func (m *mockPracaQuerier) ListEmpresas(ctx context.Context, arg querier.ListEmpresasParams) ([]querier.ListEmpresasRow, error) {
 	return nil, nil
 }
-func (m *mockPracaQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockPracaQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.UpdateEmpresaRow, error) {
+	return querier.UpdateEmpresaRow{}, nil
 }
 func (m *mockPracaQuerier) DeleteEmpresa(ctx context.Context, id uuid.UUID) error { return nil }
+func (m *mockPracaQuerier) GetUsuariosByEmail(ctx context.Context, lower string) ([]querier.GetUsuariosByEmailRow, error) {
+	return nil, nil
+}
+func (m *mockPracaQuerier) CreateSessao(ctx context.Context, arg querier.CreateSessaoParams) (querier.Sesso, error) {
+	return querier.Sesso{}, nil
+}
+func (m *mockPracaQuerier) GetSessaoByJTI(ctx context.Context, jti string) (querier.Sesso, error) {
+	return querier.Sesso{}, nil
+}
+func (m *mockPracaQuerier) GetSessoesByUsuario(ctx context.Context, arg querier.GetSessoesByUsuarioParams) ([]querier.Sesso, error) {
+	return nil, nil
+}
+func (m *mockPracaQuerier) RevogarSessao(ctx context.Context, arg querier.RevogarSessaoParams) error {
+	return nil
+}
+func (m *mockPracaQuerier) RevogarTodasSessoesUsuario(ctx context.Context, usuarioID uuid.UUID) error {
+	return nil
+}
+func (m *mockPracaQuerier) DeleteSessoesExpiradas(ctx context.Context) error {
+	return nil
+}
 func (m *mockPracaQuerier) CreateLoja(ctx context.Context, arg querier.CreateLojaParams) (querier.Loja, error) {
 	return querier.Loja{}, nil
 }
@@ -223,6 +247,34 @@ func (m *mockPracaQuerier) UpdateLoja(ctx context.Context, arg querier.UpdateLoj
 func (m *mockPracaQuerier) DeleteLoja(ctx context.Context, arg querier.DeleteLojaParams) error {
 	return nil
 }
+
+func (m *mockPracaQuerier) CountActivePracasByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	if m.err != nil {
+		return 0, m.err
+	}
+	return 0, nil
+}
+
+func (m *mockPracaQuerier) CountActiveTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	if m.err != nil {
+		return 0, m.err
+	}
+	return 0, nil
+}
+
+func (m *mockPracaQuerier) GetLojaByCodigoAndEmpresaExclude(ctx context.Context, arg querier.GetLojaByCodigoAndEmpresaExcludeParams) (querier.Loja, error) {
+	if m.err != nil {
+		return querier.Loja{}, m.err
+	}
+	return querier.Loja{}, pgx.ErrNoRows
+}
+
+func (m *mockPracaQuerier) CountActiveTicketPracasByPraca(ctx context.Context, pracaID uuid.UUID) (int64, error) {
+	if m.err != nil {
+		return 0, m.err
+	}
+	return 0, nil
+}
 func (m *mockPracaQuerier) CreateUsuario(ctx context.Context, arg querier.CreateUsuarioParams) (querier.Usuario, error) {
 	return querier.Usuario{}, nil
 }
@@ -236,6 +288,9 @@ func (m *mockPracaQuerier) UpdateUsuario(ctx context.Context, arg querier.Update
 	return querier.Usuario{}, nil
 }
 func (m *mockPracaQuerier) UpdateUsuarioSenha(ctx context.Context, arg querier.UpdateUsuarioSenhaParams) error {
+	return nil
+}
+func (m *mockPracaQuerier) RemovePapelByNomeFromUsuario(ctx context.Context, arg querier.RemovePapelByNomeFromUsuarioParams) error {
 	return nil
 }
 func (m *mockPracaQuerier) DeleteUsuario(ctx context.Context, arg querier.DeleteUsuarioParams) error {
@@ -302,16 +357,16 @@ func (m *mockPracaQuerier) ListPapeisByUsuario(ctx context.Context, usuarioID uu
 func (m *mockPracaQuerier) CheckAllPracasRetiradas(ctx context.Context, ticketID uuid.UUID) (bool, error) {
 	return false, nil
 }
-func (m *mockPracaQuerier) CreateTicket(ctx context.Context, arg querier.CreateTicketParams) (querier.Ticket, error) {
-	return querier.Ticket{}, nil
+func (m *mockPracaQuerier) CreateTicket(ctx context.Context, arg querier.CreateTicketParams) (querier.CreateTicketRow, error) {
+	return querier.CreateTicketRow{}, nil
 }
-func (m *mockPracaQuerier) GetTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
-	return querier.Ticket{}, nil
+func (m *mockPracaQuerier) GetTicket(ctx context.Context, id uuid.UUID) (querier.GetTicketRow, error) {
+	return querier.GetTicketRow{}, nil
 }
 func (m *mockPracaQuerier) GetTicketWithPracas(ctx context.Context, id uuid.UUID) (querier.GetTicketWithPracasRow, error) {
 	return querier.GetTicketWithPracasRow{}, nil
 }
-func (m *mockPracaQuerier) ListTicketsByLoja(ctx context.Context, arg querier.ListTicketsByLojaParams) ([]querier.Ticket, error) {
+func (m *mockPracaQuerier) ListTicketsByLoja(ctx context.Context, arg querier.ListTicketsByLojaParams) ([]querier.ListTicketsByLojaRow, error) {
 	return nil, nil
 }
 func (m *mockPracaQuerier) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
@@ -323,16 +378,20 @@ func (m *mockPracaQuerier) ListTicketPracasByTicketIDs(ctx context.Context, tick
 func (m *mockPracaQuerier) GetTicketHistoryByPraca(ctx context.Context, arg querier.GetTicketHistoryByPracaParams) ([]querier.GetTicketHistoryByPracaRow, error) {
 	return nil, nil
 }
-func (m *mockPracaQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
-	return querier.Ticket{}, pgx.ErrNoRows
+func (m *mockPracaQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.GetTicketForUpdateRow, error) {
+	return querier.GetTicketForUpdateRow{}, pgx.ErrNoRows
 }
 
-func (m *mockPracaQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
-	return querier.Ticket{}, pgx.ErrNoRows
+func (m *mockPracaQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.CancelTicketRow, error) {
+	return querier.CancelTicketRow{}, pgx.ErrNoRows
 }
 
-func (m *mockPracaQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
-	return querier.Ticket{}, pgx.ErrNoRows
+func (m *mockPracaQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.FinalizeTicketRow, error) {
+	return querier.FinalizeTicketRow{}, pgx.ErrNoRows
+}
+
+func (m *mockPracaQuerier) GetNextSenhaNumberTyped(ctx context.Context, arg querier.GetNextSenhaNumberTypedParams) (int32, error) {
+	return 0, nil
 }
 func (m *mockPracaQuerier) CreateTicketPraca(ctx context.Context, arg querier.CreateTicketPracaParams) (querier.TicketPraca, error) {
 	return querier.TicketPraca{}, nil
@@ -450,8 +509,8 @@ func TestCreatePraca_Success(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -524,8 +583,8 @@ func TestCreatePraca_LojaFromOtherEmpresa_Returns404(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -573,8 +632,8 @@ func TestCreatePraca_DuplicateNome_Returns409(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -612,8 +671,8 @@ func TestCreatePraca_InvalidCor_Returns400(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -651,8 +710,8 @@ func TestCreatePraca_NegativeOrdemExibicao_Returns400(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -696,8 +755,8 @@ func TestListPracas_Success(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -754,8 +813,8 @@ func TestGetPraca_Success(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -813,8 +872,8 @@ func TestGetPraca_FromOtherEmpresa_Returns404(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -865,8 +924,8 @@ func TestUpdatePraca_Success(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -943,8 +1002,8 @@ func TestUpdatePraca_DuplicateNome_Returns409(t *testing.T) {
 		},
 	}
 
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -993,8 +1052,8 @@ func TestDeletePraca_Success(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
@@ -1043,8 +1102,8 @@ func TestDeletePraca_FromOtherEmpresa_Returns404(t *testing.T) {
 			Ativo:     true,
 		},
 	}
-	jwtManager := auth.NewJWTManager("test-secret", time.Hour)
-	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
+	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
+	token, _ := jwtManager.GenerateAccessToken(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"praca.gerenciar", "loja.gerenciar"})
 	claims := &auth.Claims{
 		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,

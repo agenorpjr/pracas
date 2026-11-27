@@ -12,6 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveTicketPracasByPraca = `-- name: CountActiveTicketPracasByPraca :one
+SELECT COUNT(*) FROM ticket_pracas
+WHERE praca_id = $1 AND status IN ('PENDENTE', 'PRONTO', 'CHAMADO')
+`
+
+func (q *Queries) CountActiveTicketPracasByPraca(ctx context.Context, pracaID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveTicketPracasByPraca, pracaID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPraca = `-- name: CreatePraca :one
 INSERT INTO pracas (loja_id, nome, descricao, cor, ordem_exibicao, ativa)
 VALUES ($1, $2, $3, $4, $5, $6)

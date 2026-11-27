@@ -143,6 +143,62 @@ func (s *AuthorizationService) CheckTicketManagementPermission(ctx context.Conte
 	return nil
 }
 
+// HasLojaManagementScope verifica se o usuário tem escopo de gestão sobre uma loja específica,
+// usando papeisPermissoes já carregados (evita query adicional).
+func (s *AuthorizationService) HasLojaManagementScope(papeisPermissoes []querier.GetUsuarioPapeisWithPermissoesRow, usuarioID, lojaID uuid.UUID) bool {
+	usuario, err := s.q.GetUsuario(context.Background(), usuarioID)
+	if err != nil || !usuario.Ativo {
+		return false
+	}
+
+	isAdminGlobal := false
+	hasLojaGerenciar := false
+	hasTicketGerenciar := false
+
+	for _, pp := range papeisPermissoes {
+		if pp.PapelID == uuid.Nil {
+			continue
+		}
+
+		if pp.PapelNome == papelAdminNome {
+			if !pp.LojaID.Valid {
+				isAdminGlobal = true
+			} else if pp.LojaID.Bytes == lojaID {
+				return true // admin escopado na loja exata
+			}
+			continue
+		}
+
+		if pp.PermissaoChave == "loja.gerenciar" {
+			if !pp.LojaID.Valid {
+				hasLojaGerenciar = true
+			} else if pp.LojaID.Bytes == lojaID {
+				hasLojaGerenciar = true
+			}
+		}
+		if pp.PermissaoChave == "ticket.gerenciar" {
+			if !pp.LojaID.Valid {
+				hasTicketGerenciar = true
+			} else if pp.LojaID.Bytes == lojaID {
+				hasTicketGerenciar = true
+			}
+		}
+	}
+
+	// Admin global tem acesso a todas as lojas
+	if isAdminGlobal {
+		return true
+	}
+
+	// Verificar restrição de usuario.loja_id
+	if usuario.LojaID.Valid && usuario.LojaID.Bytes != lojaID {
+		return false
+	}
+
+	// Permissão específica para loja.gerenciar ou ticket.gerenciar
+	return hasLojaGerenciar || hasTicketGerenciar
+}
+
 // AuthorizeLojaRead authorizes a read against current database grants and their loja scope.
 // The caller may supply more than one permission when the resource is shared by read flows.
 func (s *AuthorizationService) AuthorizeLojaRead(ctx context.Context, usuarioID, lojaID uuid.UUID, permissions ...string) (querier.Loja, error) {
@@ -261,15 +317,24 @@ func (s *AuthorizationService) CanOperarPraca(ctx context.Context, usuarioID, pr
 	result.Loja = &loja
 
 	// 4. Buscar empresa da loja e validar ativa
-	empresa, err := s.q.GetEmpresa(ctx, loja.EmpresaID)
+	empresaRow, err := s.q.GetEmpresa(ctx, loja.EmpresaID)
 	if err != nil {
 		log.Debug().Err(err).Str("empresa_id", loja.EmpresaID.String()).Msg("Empresa nao encontrada")
 		result.Reason = "empresa nao encontrada"
 		return result, err
 	}
-	if !empresa.Ativo {
+	if !empresaRow.Ativo {
 		result.Reason = "empresa inativa"
 		return result, ErrEmpresaInativa
+	}
+	empresa := querier.Empresa{
+		ID:           empresaRow.ID,
+		Nome:         empresaRow.Nome,
+		Cnpj:         empresaRow.Cnpj,
+		Codigo:       empresaRow.Codigo,
+		Ativo:        empresaRow.Ativo,
+		CriadoEm:     empresaRow.CriadoEm,
+		AtualizadoEm: empresaRow.AtualizadoEm,
 	}
 	result.Empresa = &empresa
 
@@ -475,9 +540,8 @@ func (s *AuthorizationService) CanListPracasInLoja(ctx context.Context, usuarioI
 	return filtradas, nil
 }
 
-// CanListLojas verifica quais lojas o usuário pode acessar
-// Para funcionário, retorna apenas lojas com ao menos uma praça ativa
-// que ele efetivamente pode operar (ticket.operar no escopo + vínculo).
+// CanListLojas verifica quais lojas o usuário pode acessar.
+// Otimizado: uma única query ListLojas + ListPracasByUsuario, filtragem em memória.
 func (s *AuthorizationService) CanListLojas(ctx context.Context, usuarioID uuid.UUID) ([]querier.Loja, error) {
 	usuario, err := s.q.GetUsuario(ctx, usuarioID)
 	if err != nil {
@@ -492,106 +556,103 @@ func (s *AuthorizationService) CanListLojas(ctx context.Context, usuarioID uuid.
 		return nil, err
 	}
 
+	// Classificar permissões em uma única passagem
 	isAdminGlobal := false
-	adminLojaIDs := make(map[uuid.UUID]bool)
+	adminLojaIDs := make(map[uuid.UUID]struct{})
 	hasTicketOperarGlobal := false
-	ticketOperarLojaIDs := make(map[uuid.UUID]bool)
+	ticketOperarLojaIDs := make(map[uuid.UUID]struct{})
 
 	for _, pp := range papeisPermissoes {
 		if pp.PapelID == uuid.Nil {
 			continue
 		}
-
-		isAdmin := pp.PapelNome == papelAdminNome
-
-		if isAdmin {
+		if pp.PapelNome == papelAdminNome {
 			if !pp.LojaID.Valid {
 				isAdminGlobal = true
 			} else {
-				adminLojaIDs[pp.LojaID.Bytes] = true
+				adminLojaIDs[pp.LojaID.Bytes] = struct{}{}
 			}
 			continue
 		}
-
 		if pp.PermissaoChave == "ticket.operar" {
 			if !pp.LojaID.Valid {
 				hasTicketOperarGlobal = true
 			} else {
-				ticketOperarLojaIDs[pp.LojaID.Bytes] = true
+				ticketOperarLojaIDs[pp.LojaID.Bytes] = struct{}{}
 			}
 		}
+	}
+
+	// Buscar todas as lojas da empresa e praças vinculadas do usuário em 2 queries
+	todasLojas, err := s.q.ListLojas(ctx, querier.ListLojasParams{
+		EmpresaID: usuario.EmpresaID,
+		Limit:     100,
+		Offset:    0,
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	// Admin global: todas as lojas ativas da empresa
 	if isAdminGlobal {
-		return s.q.ListLojas(ctx, querier.ListLojasParams{
-			EmpresaID: usuario.EmpresaID,
-			Limit:     100,
-			Offset:    0,
-		})
+		result := make([]querier.Loja, 0, len(todasLojas))
+		for _, l := range todasLojas {
+			if l.Ativo {
+				result = append(result, l)
+			}
+		}
+		return result, nil
+	}
+
+	// Buscar praças vinculadas uma vez (reutilizada por todos os caminhos)
+	pracasVinculadas, err := s.q.ListPracasByUsuario(ctx, usuarioID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Construir set de lojas com pelo menos uma praça ativa vinculada
+	lojasComPracaAtiva := make(map[uuid.UUID]struct{})
+	for _, p := range pracasVinculadas {
+		if p.Ativa {
+			lojasComPracaAtiva[p.LojaID] = struct{}{}
+		}
 	}
 
 	// Admin de loja: apenas lojas onde tem papel ADMIN escopado
 	if len(adminLojaIDs) > 0 {
-		var lojas []querier.Loja
-		for lojaID := range adminLojaIDs {
-			loja, err := s.q.GetLoja(ctx, lojaID)
-			if err == nil && loja.Ativo && loja.EmpresaID == usuario.EmpresaID {
-				lojas = append(lojas, loja)
+		result := make([]querier.Loja, 0)
+		for _, l := range todasLojas {
+			if _, ok := adminLojaIDs[l.ID]; ok && l.Ativo {
+				result = append(result, l)
 			}
 		}
-		return lojas, nil
+		return result, nil
 	}
 
-	// Funcionário: apenas lojas com ticket.operar no escopo E ao menos uma
-	// praça ativa vinculada que ele possa operar.
-	var lojas []querier.Loja
+	// Funcionário: lojas com ticket.operar no escopo E praça vinculada ativa
+	result := make([]querier.Loja, 0)
 
-	// ticket.operar global: verificar cada loja da empresa se há praça vinculada ativa
 	if hasTicketOperarGlobal {
-		todasLojas, err := s.q.ListLojas(ctx, querier.ListLojasParams{
-			EmpresaID: usuario.EmpresaID,
-			Limit:     100,
-			Offset:    0,
-		})
-		if err != nil {
-			return nil, err
-		}
 		for _, l := range todasLojas {
-			if !l.Ativo {
-				continue
-			}
-			pracas, err := s.q.ListPracasByUsuario(ctx, usuarioID)
-			if err != nil {
-				return nil, err
-			}
-			for _, p := range pracas {
-				if p.LojaID == l.ID && p.Ativa {
-					lojas = append(lojas, l)
-					break
+			if l.Ativo {
+				if _, ok := lojasComPracaAtiva[l.ID]; ok {
+					result = append(result, l)
 				}
 			}
 		}
-		return lojas, nil
+		return result, nil
 	}
 
-	// ticket.operar escopado: apenas lojas com esse escopo e praça vinculada ativa
 	for lojaID := range ticketOperarLojaIDs {
-		loja, err := s.q.GetLoja(ctx, lojaID)
-		if err != nil || !loja.Ativo || loja.EmpresaID != usuario.EmpresaID {
-			continue
-		}
-		pracas, err := s.q.ListPracasByUsuario(ctx, usuarioID)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range pracas {
-			if p.LojaID == loja.ID && p.Ativa {
-				lojas = append(lojas, loja)
+		for _, l := range todasLojas {
+			if l.ID == lojaID && l.Ativo {
+				if _, ok := lojasComPracaAtiva[l.ID]; ok {
+					result = append(result, l)
+				}
 				break
 			}
 		}
 	}
 
-	return lojas, nil
+	return result, nil
 }

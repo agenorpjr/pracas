@@ -20,10 +20,21 @@ WHERE id = $1 AND status = 'ABERTO'
 RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
 `
 
+type CancelTicketRow struct {
+	ID             uuid.UUID          `json:"id"`
+	LojaID         uuid.UUID          `json:"loja_id"`
+	NumeroSenha    string             `json:"numero_senha"`
+	DataReferencia pgtype.Date        `json:"data_referencia"`
+	Status         string             `json:"status"`
+	CriadoEm       time.Time          `json:"criado_em"`
+	AtualizadoEm   time.Time          `json:"atualizado_em"`
+	FinalizadoEm   pgtype.Timestamptz `json:"finalizado_em"`
+}
+
 // Transição terminal guardada: só cancela ticket ABERTO.
-func (q *Queries) CancelTicket(ctx context.Context, id uuid.UUID) (Ticket, error) {
+func (q *Queries) CancelTicket(ctx context.Context, id uuid.UUID) (CancelTicketRow, error) {
 	row := q.db.QueryRow(ctx, cancelTicket, id)
-	var i Ticket
+	var i CancelTicketRow
 	err := row.Scan(
 		&i.ID,
 		&i.LojaID,
@@ -38,16 +49,19 @@ func (q *Queries) CancelTicket(ctx context.Context, id uuid.UUID) (Ticket, error
 }
 
 const checkAllPracasRetiradas = `-- name: CheckAllPracasRetiradas :one
-SELECT COUNT(*) = 0 as all_retiradas
-FROM ticket_pracas
-WHERE ticket_id = $1 AND status != 'RETIRADO'
+SELECT NOT EXISTS (
+    SELECT 1 FROM ticket_pracas
+    WHERE ticket_id = $1 AND status IN ('PENDENTE', 'CHAMADO')
+)
 `
 
+// Usa NOT EXISTS para evitar finalizar ticket sem ticket_pracas (COUNT(*) = 0 seria true).
+// Só finaliza se NÃO existir nenhuma praça PENDENTE ou CHAMADA.
 func (q *Queries) CheckAllPracasRetiradas(ctx context.Context, ticketID uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, checkAllPracasRetiradas, ticketID)
-	var all_retiradas bool
-	err := row.Scan(&all_retiradas)
-	return all_retiradas, err
+	var not_exists bool
+	err := row.Scan(&not_exists)
+	return not_exists, err
 }
 
 const countTicketsByLoja = `-- name: CountTicketsByLoja :one
@@ -64,26 +78,45 @@ func (q *Queries) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int
 }
 
 const createTicket = `-- name: CreateTicket :one
-INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
-VALUES ($1, $2, $3, 'ABERTO')
-RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+INSERT INTO tickets (loja_id, numero_senha, data_referencia, status, sequencia)
+VALUES ($1, $2, $3, 'ABERTO', $4)
+RETURNING id, loja_id, numero_senha, data_referencia, status, sequencia, criado_em, atualizado_em, finalizado_em
 `
 
 type CreateTicketParams struct {
 	LojaID         uuid.UUID   `json:"loja_id"`
 	NumeroSenha    string      `json:"numero_senha"`
 	DataReferencia pgtype.Date `json:"data_referencia"`
+	Sequencia      int32       `json:"sequencia"`
 }
 
-func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (Ticket, error) {
-	row := q.db.QueryRow(ctx, createTicket, arg.LojaID, arg.NumeroSenha, arg.DataReferencia)
-	var i Ticket
+type CreateTicketRow struct {
+	ID             uuid.UUID          `json:"id"`
+	LojaID         uuid.UUID          `json:"loja_id"`
+	NumeroSenha    string             `json:"numero_senha"`
+	DataReferencia pgtype.Date        `json:"data_referencia"`
+	Status         string             `json:"status"`
+	Sequencia      int32              `json:"sequencia"`
+	CriadoEm       time.Time          `json:"criado_em"`
+	AtualizadoEm   time.Time          `json:"atualizado_em"`
+	FinalizadoEm   pgtype.Timestamptz `json:"finalizado_em"`
+}
+
+func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (CreateTicketRow, error) {
+	row := q.db.QueryRow(ctx, createTicket,
+		arg.LojaID,
+		arg.NumeroSenha,
+		arg.DataReferencia,
+		arg.Sequencia,
+	)
+	var i CreateTicketRow
 	err := row.Scan(
 		&i.ID,
 		&i.LojaID,
 		&i.NumeroSenha,
 		&i.DataReferencia,
 		&i.Status,
+		&i.Sequencia,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
 		&i.FinalizadoEm,
@@ -127,10 +160,21 @@ WHERE id = $1 AND status = 'ABERTO'
 RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
 `
 
+type FinalizeTicketRow struct {
+	ID             uuid.UUID          `json:"id"`
+	LojaID         uuid.UUID          `json:"loja_id"`
+	NumeroSenha    string             `json:"numero_senha"`
+	DataReferencia pgtype.Date        `json:"data_referencia"`
+	Status         string             `json:"status"`
+	CriadoEm       time.Time          `json:"criado_em"`
+	AtualizadoEm   time.Time          `json:"atualizado_em"`
+	FinalizadoEm   pgtype.Timestamptz `json:"finalizado_em"`
+}
+
 // Transição terminal guardada: só finaliza ticket ABERTO.
-func (q *Queries) FinalizeTicket(ctx context.Context, id uuid.UUID) (Ticket, error) {
+func (q *Queries) FinalizeTicket(ctx context.Context, id uuid.UUID) (FinalizeTicketRow, error) {
 	row := q.db.QueryRow(ctx, finalizeTicket, id)
-	var i Ticket
+	var i FinalizeTicketRow
 	err := row.Scan(
 		&i.ID,
 		&i.LojaID,
@@ -205,13 +249,7 @@ func (q *Queries) GetChamadosByPraca(ctx context.Context, pracaID uuid.UUID) ([]
 }
 
 const getNextSenhaNumber = `-- name: GetNextSenhaNumber :one
-SELECT COALESCE(MAX(
-    CASE
-        WHEN numero_senha ~ '^[A-Z][0-9]{3}$' THEN
-            (ASCII(UPPER(SUBSTRING(numero_senha FROM 1 FOR 1))) - 65) * 999 + CAST(SUBSTRING(numero_senha FROM 2 FOR 3) AS INTEGER)
-        ELSE 0
-    END
-), 0) as max_seq
+SELECT COALESCE(MAX(sequencia), 0) as max_seq
 FROM tickets
 WHERE loja_id = $1 AND data_referencia = $2
 `
@@ -221,9 +259,29 @@ type GetNextSenhaNumberParams struct {
 	DataReferencia pgtype.Date `json:"data_referencia"`
 }
 
+// Uses the new sequencia column for O(1) sequence generation
 func (q *Queries) GetNextSenhaNumber(ctx context.Context, arg GetNextSenhaNumberParams) (interface{}, error) {
 	row := q.db.QueryRow(ctx, getNextSenhaNumber, arg.LojaID, arg.DataReferencia)
 	var max_seq interface{}
+	err := row.Scan(&max_seq)
+	return max_seq, err
+}
+
+const getNextSenhaNumberTyped = `-- name: GetNextSenhaNumberTyped :one
+SELECT COALESCE(MAX(sequencia), 0)::int as max_seq
+FROM tickets
+WHERE loja_id = $1 AND data_referencia = $2
+`
+
+type GetNextSenhaNumberTypedParams struct {
+	LojaID         uuid.UUID   `json:"loja_id"`
+	DataReferencia pgtype.Date `json:"data_referencia"`
+}
+
+// Returns typed int32 for sequence generation
+func (q *Queries) GetNextSenhaNumberTyped(ctx context.Context, arg GetNextSenhaNumberTypedParams) (int32, error) {
+	row := q.db.QueryRow(ctx, getNextSenhaNumberTyped, arg.LojaID, arg.DataReferencia)
+	var max_seq int32
 	err := row.Scan(&max_seq)
 	return max_seq, err
 }
@@ -335,20 +393,33 @@ func (q *Queries) GetPracasByIds(ctx context.Context, arg GetPracasByIdsParams) 
 }
 
 const getTicket = `-- name: GetTicket :one
-SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+SELECT id, loja_id, numero_senha, data_referencia, status, sequencia, criado_em, atualizado_em, finalizado_em
 FROM tickets
 WHERE id = $1
 `
 
-func (q *Queries) GetTicket(ctx context.Context, id uuid.UUID) (Ticket, error) {
+type GetTicketRow struct {
+	ID             uuid.UUID          `json:"id"`
+	LojaID         uuid.UUID          `json:"loja_id"`
+	NumeroSenha    string             `json:"numero_senha"`
+	DataReferencia pgtype.Date        `json:"data_referencia"`
+	Status         string             `json:"status"`
+	Sequencia      int32              `json:"sequencia"`
+	CriadoEm       time.Time          `json:"criado_em"`
+	AtualizadoEm   time.Time          `json:"atualizado_em"`
+	FinalizadoEm   pgtype.Timestamptz `json:"finalizado_em"`
+}
+
+func (q *Queries) GetTicket(ctx context.Context, id uuid.UUID) (GetTicketRow, error) {
 	row := q.db.QueryRow(ctx, getTicket, id)
-	var i Ticket
+	var i GetTicketRow
 	err := row.Scan(
 		&i.ID,
 		&i.LojaID,
 		&i.NumeroSenha,
 		&i.DataReferencia,
 		&i.Status,
+		&i.Sequencia,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
 		&i.FinalizadoEm,
@@ -357,23 +428,36 @@ func (q *Queries) GetTicket(ctx context.Context, id uuid.UUID) (Ticket, error) {
 }
 
 const getTicketForUpdate = `-- name: GetTicketForUpdate :one
-SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+SELECT id, loja_id, numero_senha, data_referencia, status, sequencia, criado_em, atualizado_em, finalizado_em
 FROM tickets
 WHERE id = $1
 FOR UPDATE
 `
 
+type GetTicketForUpdateRow struct {
+	ID             uuid.UUID          `json:"id"`
+	LojaID         uuid.UUID          `json:"loja_id"`
+	NumeroSenha    string             `json:"numero_senha"`
+	DataReferencia pgtype.Date        `json:"data_referencia"`
+	Status         string             `json:"status"`
+	Sequencia      int32              `json:"sequencia"`
+	CriadoEm       time.Time          `json:"criado_em"`
+	AtualizadoEm   time.Time          `json:"atualizado_em"`
+	FinalizadoEm   pgtype.Timestamptz `json:"finalizado_em"`
+}
+
 // Adquire o lock da linha do ticket. Deve ser a primeira operação de qualquer
 // transição de estado, antes de qualquer alteração em ticket_pracas.
-func (q *Queries) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (Ticket, error) {
+func (q *Queries) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (GetTicketForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getTicketForUpdate, id)
-	var i Ticket
+	var i GetTicketForUpdateRow
 	err := row.Scan(
 		&i.ID,
 		&i.LojaID,
 		&i.NumeroSenha,
 		&i.DataReferencia,
 		&i.Status,
+		&i.Sequencia,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
 		&i.FinalizadoEm,
@@ -482,7 +566,7 @@ func (q *Queries) GetTicketPraca(ctx context.Context, arg GetTicketPracaParams) 
 
 const getTicketWithPracas = `-- name: GetTicketWithPracas :one
 SELECT
-    t.id, t.loja_id, t.numero_senha, t.data_referencia, t.status, t.criado_em, t.atualizado_em, t.finalizado_em,
+    t.id, t.loja_id, t.numero_senha, t.data_referencia, t.status, t.sequencia, t.criado_em, t.atualizado_em, t.finalizado_em,
     tp.id as tp_id, tp.ticket_id, tp.praca_id, tp.status as tp_status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em as tp_criado_em, tp.atualizado_em as tp_atualizado_em,
     p.id as p_id, p.loja_id as p_loja_id, p.nome as p_nome, p.descricao as p_descricao, p.cor as p_cor, p.ordem_exibicao as p_ordem_exibicao, p.ativa as p_ativa, p.criado_em as p_criado_em, p.atualizado_em as p_atualizado_em
 FROM tickets t
@@ -498,6 +582,7 @@ type GetTicketWithPracasRow struct {
 	NumeroSenha    string             `json:"numero_senha"`
 	DataReferencia pgtype.Date        `json:"data_referencia"`
 	Status         string             `json:"status"`
+	Sequencia      int32              `json:"sequencia"`
 	CriadoEm       time.Time          `json:"criado_em"`
 	AtualizadoEm   time.Time          `json:"atualizado_em"`
 	FinalizadoEm   pgtype.Timestamptz `json:"finalizado_em"`
@@ -531,6 +616,7 @@ func (q *Queries) GetTicketWithPracas(ctx context.Context, id uuid.UUID) (GetTic
 		&i.NumeroSenha,
 		&i.DataReferencia,
 		&i.Status,
+		&i.Sequencia,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
 		&i.FinalizadoEm,
@@ -652,7 +738,7 @@ func (q *Queries) ListTicketPracasByTicketIDs(ctx context.Context, ticketIds []u
 }
 
 const listTicketsByLoja = `-- name: ListTicketsByLoja :many
-SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+SELECT id, loja_id, numero_senha, data_referencia, status, sequencia, criado_em, atualizado_em, finalizado_em
 FROM tickets
 WHERE loja_id = $1
 ORDER BY criado_em DESC, id DESC
@@ -665,21 +751,34 @@ type ListTicketsByLojaParams struct {
 	Offset int32     `json:"offset"`
 }
 
-func (q *Queries) ListTicketsByLoja(ctx context.Context, arg ListTicketsByLojaParams) ([]Ticket, error) {
+type ListTicketsByLojaRow struct {
+	ID             uuid.UUID          `json:"id"`
+	LojaID         uuid.UUID          `json:"loja_id"`
+	NumeroSenha    string             `json:"numero_senha"`
+	DataReferencia pgtype.Date        `json:"data_referencia"`
+	Status         string             `json:"status"`
+	Sequencia      int32              `json:"sequencia"`
+	CriadoEm       time.Time          `json:"criado_em"`
+	AtualizadoEm   time.Time          `json:"atualizado_em"`
+	FinalizadoEm   pgtype.Timestamptz `json:"finalizado_em"`
+}
+
+func (q *Queries) ListTicketsByLoja(ctx context.Context, arg ListTicketsByLojaParams) ([]ListTicketsByLojaRow, error) {
 	rows, err := q.db.Query(ctx, listTicketsByLoja, arg.LojaID, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Ticket{}
+	items := []ListTicketsByLojaRow{}
 	for rows.Next() {
-		var i Ticket
+		var i ListTicketsByLojaRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.LojaID,
 			&i.NumeroSenha,
 			&i.DataReferencia,
 			&i.Status,
+			&i.Sequencia,
 			&i.CriadoEm,
 			&i.AtualizadoEm,
 			&i.FinalizadoEm,

@@ -60,6 +60,47 @@
 - `TestCreateTicket_*` com `hasPermissao: true`.
 - `go test -race ./...`, `tsc --noEmit` e `eslint` passando (0 erros).
 
+### 2.7 Sprint A — Fechar segurança (CONCLUÍDO nesta sessão)
+
+#### 5.1 Login multi-tenant ambíguo ✅
+- **Implementado**: `empresa_codigo` opcional no login; se houver mais de um usuário com o email, exige o código. Mantém compatibilidade quando o email é único.
+- **Arquivos alterados**:
+  - `queries/usuario.sql` (já tinha `GetUsuariosByEmail`)
+  - `internal/handler/auth.go` - Login com `empresa_codigo` opcional
+  - `web/src/lib/auth/server.ts` - envia `empresa_codigo`
+  - `web/src/lib/auth/actions.ts` - lida com novo campo
+  - `web/src/components/login/LoginForm.tsx` - campo `empresa_codigo` condicional
+  - `internal/querier/usuario.sql.go` (via `sqlc generate`)
+- **Testes**: `TestLogin_ActiveUser_ReturnsTokenAndDates` atualizado para novo formato de resposta
+
+#### 5.3 Rate limiting e lockout no login ✅
+- **Implementado**: Rate limiter in-memory com TTL por IP (10 req/min) e email (5 req/15min), lockout progressivo (5 falhas = 5min, 10 = 15min, 15+ = 30min), resposta 429 com header `Retry-After`.
+- **Arquivos criados/alterados**:
+  - `internal/ratelimit/ratelimit.go` - Interface `RateLimiter`, `MemoryRateLimiter`, `LoginRateLimiter`, `LockoutStore`
+  - `internal/ratelimit/ratelimit_test.go` - Testes unitários completos
+  - `internal/handler/handler.go` - Inicialização dos rate limiters no `NewHandler`
+  - `internal/handler/auth.go` - Integração no handler `Login`
+- **Testes**: Todos os testes de rate limiting passando
+
+#### 5.4 JWT: refresh/revogação ✅
+- **Implementado**: Access token curto (15 min) + refresh token rotativo (7 dias) com JTI, tabela `sessoes` para revogação no servidor.
+- **Arquivos criados/alterados**:
+  - `migrations/000010_create_sessoes_table.sql` - Nova migration para tabela `sessoes`
+  - `queries/sessao.sql` - Queries para gerenciar sessões
+  - `internal/auth/jwt.go` - `GenerateAccessToken`, `GenerateRefreshToken`, `VerifyAccessToken`, `VerifyRefreshToken`, `HashRefreshToken` (SHA256), `CheckRefreshTokenHash`
+  - `internal/auth/middleware.go` - Atualizado para usar `VerifyAccessToken`
+  - `internal/handler/auth.go` - `Login` (cria sessão, seta 2 cookies), `Refresh` (rotação de refresh token), `Logout` (revoga sessão)
+  - `cmd/api/main.go` - JWT manager com 2 durações, rotas `/auth/refresh` e `/auth/logout` públicas
+  - `web/src/lib/auth/server.ts` - `loginAction`, `logoutAction`, `getMeAction`, `refreshTokenAction`, `getAccessToken`, `getRefreshToken`; cookies `access_token` (15min) e `refresh_token` (7 dias)
+  - `web/src/lib/auth/types.ts` - `LoginResponse` com `access_token` e `refresh_token`, `RefreshResponse`
+  - `web/src/app/api/public/painel/[lojaId]/route.ts` - Usa `getAccessToken`
+  - `web/src/app/api/public/painel/[lojaId]/stream/route.ts` - Usa `getAccessToken`
+  - `web/src/lib/api/public-panel.ts` - Usa `getAccessToken`
+- **Testes**: Todos os testes de auth atualizados para nova API do JWT manager
+
+#### 5.5 Limpeza de segredos no git ⏳ (pendente)
+#### 5.2 deploy.sh --migrate quebrado ⏳ (pendente)
+
 ---
 
 ## 3. Ambiente de desenvolvimento

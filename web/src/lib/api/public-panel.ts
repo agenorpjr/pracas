@@ -3,7 +3,7 @@ import "server-only";
 import type { ApiReadError, ApiReadResult } from "./types";
 import { isUuid } from "./types";
 import { isPublicPanelSnapshot, type PublicPanelSnapshot } from "./public-panel-types";
-import { getToken } from "@/lib/auth/server";
+import { getAccessToken } from "@/lib/auth/server";
 
 export { isPublicPanelSnapshot } from "./public-panel-types";
 export type { PublicPanelEvent, PublicPanelSnapshot, PublicPraca, PublicTicket } from "./public-panel-types";
@@ -21,7 +21,7 @@ function panelError(status: number): ApiReadError {
 
 export async function getPublicPanel(lojaId: string): Promise<ApiReadResult<PublicPanelSnapshot>> {
   if (!isUuid(lojaId)) return { ok: false, error: "bad_request", message: "Identificador da loja inválido", status: 400 };
-  const token = await getToken();
+  const token = await getAccessToken();
   if (!token) return { ok: false, error: "unauthorized", message: "Sessão não encontrada", status: 401 };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS);

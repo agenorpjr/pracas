@@ -21,17 +21,23 @@ type Querier interface {
 	AddPapelScopedToUsuario(ctx context.Context, arg AddPapelScopedToUsuarioParams) error
 	AddPermissaoToPapel(ctx context.Context, arg AddPermissaoToPapelParams) error
 	// Transição terminal guardada: só cancela ticket ABERTO.
-	CancelTicket(ctx context.Context, id uuid.UUID) (Ticket, error)
+	CancelTicket(ctx context.Context, id uuid.UUID) (CancelTicketRow, error)
+	// Usa NOT EXISTS para evitar finalizar ticket sem ticket_pracas (COUNT(*) = 0 seria true).
+	// Só finaliza se NÃO existir nenhuma praça PENDENTE ou CHAMADA.
 	CheckAllPracasRetiradas(ctx context.Context, ticketID uuid.UUID) (bool, error)
 	CheckUsuarioPraca(ctx context.Context, arg CheckUsuarioPracaParams) (bool, error)
+	CountActivePracasByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error)
+	CountActiveTicketPracasByPraca(ctx context.Context, pracaID uuid.UUID) (int64, error)
+	CountActiveTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error)
 	CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error)
 	CountUsuarioPracas(ctx context.Context, usuarioID uuid.UUID) (int64, error)
-	CreateEmpresa(ctx context.Context, arg CreateEmpresaParams) (Empresa, error)
+	CreateEmpresa(ctx context.Context, arg CreateEmpresaParams) (CreateEmpresaRow, error)
 	CreateLoja(ctx context.Context, arg CreateLojaParams) (Loja, error)
 	CreatePapel(ctx context.Context, arg CreatePapelParams) (Papei, error)
 	CreatePermissao(ctx context.Context, arg CreatePermissaoParams) (Permisso, error)
 	CreatePraca(ctx context.Context, arg CreatePracaParams) (Praca, error)
-	CreateTicket(ctx context.Context, arg CreateTicketParams) (Ticket, error)
+	CreateSessao(ctx context.Context, arg CreateSessaoParams) (Sesso, error)
+	CreateTicket(ctx context.Context, arg CreateTicketParams) (CreateTicketRow, error)
 	CreateTicketPraca(ctx context.Context, arg CreateTicketPracaParams) (TicketPraca, error)
 	CreateUsuario(ctx context.Context, arg CreateUsuarioParams) (Usuario, error)
 	CreateUsuarioPraca(ctx context.Context, arg CreateUsuarioPracaParams) error
@@ -39,18 +45,24 @@ type Querier interface {
 	DeleteLoja(ctx context.Context, arg DeleteLojaParams) error
 	DeletePapel(ctx context.Context, arg DeletePapelParams) error
 	DeletePraca(ctx context.Context, arg DeletePracaParams) error
+	DeleteSessoesExpiradas(ctx context.Context) error
 	DeleteUsuario(ctx context.Context, arg DeleteUsuarioParams) error
 	DeleteUsuarioPraca(ctx context.Context, arg DeleteUsuarioPracaParams) error
 	// Transição terminal guardada: só finaliza ticket ABERTO.
-	FinalizeTicket(ctx context.Context, id uuid.UUID) (Ticket, error)
+	FinalizeTicket(ctx context.Context, id uuid.UUID) (FinalizeTicketRow, error)
 	// Somente tickets ABERTO aparecem no painel público. Tickets CANCELADO ou
 	// FINALIZADO nunca são exibidos, mesmo que alguma praça ainda esteja CHAMADO.
 	GetChamadosByPraca(ctx context.Context, pracaID uuid.UUID) ([]GetChamadosByPracaRow, error)
-	GetEmpresa(ctx context.Context, id uuid.UUID) (Empresa, error)
-	GetEmpresaByCNPJ(ctx context.Context, cnpj string) (Empresa, error)
+	GetEmpresa(ctx context.Context, id uuid.UUID) (GetEmpresaRow, error)
+	GetEmpresaByCNPJ(ctx context.Context, cnpj string) (GetEmpresaByCNPJRow, error)
+	GetEmpresaByCodigo(ctx context.Context, lower string) (GetEmpresaByCodigoRow, error)
 	GetLoja(ctx context.Context, id uuid.UUID) (Loja, error)
 	GetLojaByCodigoAndEmpresa(ctx context.Context, arg GetLojaByCodigoAndEmpresaParams) (Loja, error)
+	GetLojaByCodigoAndEmpresaExclude(ctx context.Context, arg GetLojaByCodigoAndEmpresaExcludeParams) (Loja, error)
+	// Uses the new sequencia column for O(1) sequence generation
 	GetNextSenhaNumber(ctx context.Context, arg GetNextSenhaNumberParams) (interface{}, error)
+	// Returns typed int32 for sequence generation
+	GetNextSenhaNumberTyped(ctx context.Context, arg GetNextSenhaNumberTypedParams) (int32, error)
 	GetOpenTicketForPracaByNumero(ctx context.Context, arg GetOpenTicketForPracaByNumeroParams) (GetOpenTicketForPracaByNumeroRow, error)
 	GetPapel(ctx context.Context, id uuid.UUID) (Papei, error)
 	GetPapelByNome(ctx context.Context, arg GetPapelByNomeParams) (Papei, error)
@@ -61,10 +73,12 @@ type Querier interface {
 	GetPraca(ctx context.Context, id uuid.UUID) (Praca, error)
 	GetPracaByLojaAndNome(ctx context.Context, arg GetPracaByLojaAndNomeParams) (Praca, error)
 	GetPracasByIds(ctx context.Context, arg GetPracasByIdsParams) ([]Praca, error)
-	GetTicket(ctx context.Context, id uuid.UUID) (Ticket, error)
+	GetSessaoByJTI(ctx context.Context, jti string) (Sesso, error)
+	GetSessoesByUsuario(ctx context.Context, arg GetSessoesByUsuarioParams) ([]Sesso, error)
+	GetTicket(ctx context.Context, id uuid.UUID) (GetTicketRow, error)
 	// Adquire o lock da linha do ticket. Deve ser a primeira operação de qualquer
 	// transição de estado, antes de qualquer alteração em ticket_pracas.
-	GetTicketForUpdate(ctx context.Context, id uuid.UUID) (Ticket, error)
+	GetTicketForUpdate(ctx context.Context, id uuid.UUID) (GetTicketForUpdateRow, error)
 	// Histórico de tickets chamados em uma praça, com filtro de data
 	GetTicketHistoryByPraca(ctx context.Context, arg GetTicketHistoryByPracaParams) ([]GetTicketHistoryByPracaRow, error)
 	GetTicketPraca(ctx context.Context, arg GetTicketPracaParams) (TicketPraca, error)
@@ -74,7 +88,10 @@ type Querier interface {
 	GetUsuarioByEmailOnly(ctx context.Context, email string) (Usuario, error)
 	GetUsuarioPapeisWithPermissoes(ctx context.Context, usuarioID uuid.UUID) ([]GetUsuarioPapeisWithPermissoesRow, error)
 	GetUsuarioPraca(ctx context.Context, arg GetUsuarioPracaParams) (UsuarioPraca, error)
-	ListEmpresas(ctx context.Context, arg ListEmpresasParams) ([]Empresa, error)
+	// Login multi-tenant: retorna todos os usuários com o e-mail (case-insensitive)
+	// junto do código da empresa, para desambiguar quando o e-mail se repete entre tenants.
+	GetUsuariosByEmail(ctx context.Context, lower string) ([]GetUsuariosByEmailRow, error)
+	ListEmpresas(ctx context.Context, arg ListEmpresasParams) ([]ListEmpresasRow, error)
 	ListLojas(ctx context.Context, arg ListLojasParams) ([]Loja, error)
 	ListPapeis(ctx context.Context, arg ListPapeisParams) ([]Papei, error)
 	ListPapeisByUsuario(ctx context.Context, usuarioID uuid.UUID) ([]ListPapeisByUsuarioRow, error)
@@ -85,13 +102,17 @@ type Querier interface {
 	ListPracasByUsuario(ctx context.Context, usuarioID uuid.UUID) ([]Praca, error)
 	ListTicketPracasByTicket(ctx context.Context, ticketID uuid.UUID) ([]TicketPraca, error)
 	ListTicketPracasByTicketIDs(ctx context.Context, ticketIds []uuid.UUID) ([]ListTicketPracasByTicketIDsRow, error)
-	ListTicketsByLoja(ctx context.Context, arg ListTicketsByLojaParams) ([]Ticket, error)
+	ListTicketsByLoja(ctx context.Context, arg ListTicketsByLojaParams) ([]ListTicketsByLojaRow, error)
 	ListUsuarioPracasWithDetails(ctx context.Context, usuarioID uuid.UUID) ([]ListUsuarioPracasWithDetailsRow, error)
 	ListUsuarios(ctx context.Context, arg ListUsuariosParams) ([]Usuario, error)
 	ListUsuariosByPraca(ctx context.Context, pracaID uuid.UUID) ([]ListUsuariosByPracaRow, error)
+	// Remove all role assignments for a user matching a specific role name
+	RemovePapelByNomeFromUsuario(ctx context.Context, arg RemovePapelByNomeFromUsuarioParams) error
 	RemovePapelFromUsuario(ctx context.Context, arg RemovePapelFromUsuarioParams) error
 	RemovePermissaoFromPapel(ctx context.Context, arg RemovePermissaoFromPapelParams) error
-	UpdateEmpresa(ctx context.Context, arg UpdateEmpresaParams) (Empresa, error)
+	RevogarSessao(ctx context.Context, arg RevogarSessaoParams) error
+	RevogarTodasSessoesUsuario(ctx context.Context, usuarioID uuid.UUID) error
+	UpdateEmpresa(ctx context.Context, arg UpdateEmpresaParams) (UpdateEmpresaRow, error)
 	UpdateLoja(ctx context.Context, arg UpdateLojaParams) (Loja, error)
 	UpdatePapel(ctx context.Context, arg UpdatePapelParams) (Papei, error)
 	UpdatePraca(ctx context.Context, arg UpdatePracaParams) (Praca, error)

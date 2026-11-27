@@ -45,15 +45,35 @@ func main() {
 	q := querier.New(database.Pool)
 	log.Println("Starting local demo seed...")
 
-	empresa, err := q.GetEmpresaByCNPJ(ctx, "00.000.000/0001-00")
+	empresaRow, err := q.GetEmpresaByCNPJ(ctx, "00.000.000/0001-00")
 	if errors.Is(err, pgx.ErrNoRows) {
-		empresa, err = q.CreateEmpresa(ctx, querier.CreateEmpresaParams{Nome: "Chamada Praças Demo", Cnpj: "00.000.000/0001-00"})
+		createRow, createErr := q.CreateEmpresa(ctx, querier.CreateEmpresaParams{Nome: "Chamada Praças Demo", Cnpj: "00.000.000/0001-00"})
+		if createErr != nil {
+			log.Fatalf("Failed to create demo company: %v", createErr)
+		}
+		empresaRow = querier.GetEmpresaByCNPJRow{
+			ID:           createRow.ID,
+			Nome:         createRow.Nome,
+			Cnpj:         createRow.Cnpj,
+			Codigo:       createRow.Codigo,
+			Ativo:        createRow.Ativo,
+			CriadoEm:     createRow.CriadoEm,
+			AtualizadoEm: createRow.AtualizadoEm,
+		}
+	} else if err != nil {
+		log.Fatalf("Failed to get demo company: %v", err)
 	}
-	if err != nil {
-		log.Fatalf("Failed to get or create demo company: %v", err)
-	}
-	if !empresa.Ativo {
+	if !empresaRow.Ativo {
 		log.Fatal("Demo company is inactive; refusing to change its state")
+	}
+	empresa := querier.Empresa{
+		ID:           empresaRow.ID,
+		Nome:         empresaRow.Nome,
+		Cnpj:         empresaRow.Cnpj,
+		Codigo:       empresaRow.Codigo,
+		Ativo:        empresaRow.Ativo,
+		CriadoEm:     empresaRow.CriadoEm,
+		AtualizadoEm: empresaRow.AtualizadoEm,
 	}
 
 	loja, err := q.GetLojaByCodigoAndEmpresa(ctx, querier.GetLojaByCodigoAndEmpresaParams{EmpresaID: empresa.ID, Codigo: "LOJA01"})

@@ -36,3 +36,10 @@ JOIN papel_permissoes pp ON p.id = pp.papel_id
 JOIN permissoes perm ON pp.permissao_id = perm.id
 WHERE up.usuario_id = $1
 ORDER BY p.nome, perm.chave;
+
+-- name: RemovePapelByNomeFromUsuario :exec
+-- Remove all role assignments for a user matching a specific role name
+DELETE FROM usuario_papeis
+WHERE usuario_id = $1 AND papel_id IN (
+    SELECT p.id FROM papeis p WHERE p.empresa_id = $2 AND p.nome = $3
+);

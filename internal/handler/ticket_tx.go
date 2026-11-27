@@ -52,11 +52,11 @@ type txBeginner interface {
 // ticketTxQuerier é o subconjunto de queries usado dentro da transação.
 // Todas as leituras e mutações da operação passam por aqui.
 type ticketTxQuerier interface {
-	GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error)
+	GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.GetTicketForUpdateRow, error)
 	GetLoja(ctx context.Context, id uuid.UUID) (querier.Loja, error)
 	GetPraca(ctx context.Context, id uuid.UUID) (querier.Praca, error)
-	CancelTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error)
-	FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error)
+	CancelTicket(ctx context.Context, id uuid.UUID) (querier.CancelTicketRow, error)
+	FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.FinalizeTicketRow, error)
 	UpdateTicketPracaPronto(ctx context.Context, arg querier.UpdateTicketPracaProntoParams) (querier.TicketPraca, error)
 	UpdateTicketPracaRechamar(ctx context.Context, arg querier.UpdateTicketPracaRechamarParams) (querier.TicketPraca, error)
 	UpdateTicketPracaRetirar(ctx context.Context, arg querier.UpdateTicketPracaRetirarParams) (querier.TicketPraca, error)
@@ -107,50 +107,50 @@ func (h *Handler) withTicketTx(
 	ctx context.Context,
 	ticketID uuid.UUID,
 	empresaID uuid.UUID,
-	fn func(ctx context.Context, qtx ticketTxQuerier, ticket querier.Ticket) (querier.Ticket, error),
-) (querier.Ticket, error) {
+	fn func(ctx context.Context, qtx ticketTxQuerier, ticket querier.GetTicketForUpdateRow) (querier.GetTicketForUpdateRow, error),
+) (querier.GetTicketForUpdateRow, error) {
 	if h.txBeginner == nil || h.txQueries == nil {
-		return querier.Ticket{}, errTxUnavailable
+		return querier.GetTicketForUpdateRow{}, errTxUnavailable
 	}
 
 	tx, err := h.txBeginner.Begin(ctx)
 	if err != nil {
-		return querier.Ticket{}, err
+		return querier.GetTicketForUpdateRow{}, err
 	}
 	// Rollback é no-op após commit bem-sucedido.
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	qtx := h.txQueries.WithTx(tx)
 	if qtx == nil {
-		return querier.Ticket{}, errTxUnavailable
+		return querier.GetTicketForUpdateRow{}, errTxUnavailable
 	}
 
 	ticket, err := qtx.GetTicketForUpdate(ctx, ticketID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return querier.Ticket{}, errTicketNotFound
+			return querier.GetTicketForUpdateRow{}, errTicketNotFound
 		}
-		return querier.Ticket{}, err
+		return querier.GetTicketForUpdateRow{}, err
 	}
 
 	loja, err := qtx.GetLoja(ctx, ticket.LojaID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return querier.Ticket{}, errTicketScope
+			return querier.GetTicketForUpdateRow{}, errTicketScope
 		}
-		return querier.Ticket{}, err
+		return querier.GetTicketForUpdateRow{}, err
 	}
 	if loja.EmpresaID != empresaID {
-		return querier.Ticket{}, errTicketScope
+		return querier.GetTicketForUpdateRow{}, errTicketScope
 	}
 
 	result, err := fn(ctx, qtx, ticket)
 	if err != nil {
-		return querier.Ticket{}, err
+		return querier.GetTicketForUpdateRow{}, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return querier.Ticket{}, err
+		return querier.GetTicketForUpdateRow{}, err
 	}
 
 	return result, nil
@@ -158,7 +158,7 @@ func (h *Handler) withTicketTx(
 
 // validatePracaInTicketLoja garante que a praça existe e pertence à loja do
 // ticket, dentro da transação.
-func (h *Handler) validatePracaInTicketLoja(ctx context.Context, qtx ticketTxQuerier, ticket querier.Ticket, pracaID uuid.UUID) (querier.Praca, error) {
+func (h *Handler) validatePracaInTicketLoja(ctx context.Context, qtx ticketTxQuerier, ticket querier.GetTicketForUpdateRow, pracaID uuid.UUID) (querier.Praca, error) {
 	praca, err := qtx.GetPraca(ctx, pracaID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -174,7 +174,7 @@ func (h *Handler) validatePracaInTicketLoja(ctx context.Context, qtx ticketTxQue
 
 // requireTicketAberto bloqueia qualquer operação de praça em ticket que não
 // esteja ABERTO (CANCELADO ou FINALIZADO).
-func requireTicketAberto(ticket querier.Ticket) error {
+func requireTicketAberto(ticket querier.GetTicketForUpdateRow) error {
 	if ticket.Status != "ABERTO" {
 		return newStateConflict("Ticket is not open")
 	}

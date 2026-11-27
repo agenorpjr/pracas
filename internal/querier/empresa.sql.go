@@ -7,6 +7,7 @@ package querier
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -14,7 +15,7 @@ import (
 const createEmpresa = `-- name: CreateEmpresa :one
 INSERT INTO empresas (nome, cnpj)
 VALUES ($1, $2)
-RETURNING id, nome, cnpj, ativo, criado_em, atualizado_em
+RETURNING id, nome, cnpj, codigo, ativo, criado_em, atualizado_em
 `
 
 type CreateEmpresaParams struct {
@@ -22,13 +23,24 @@ type CreateEmpresaParams struct {
 	Cnpj string `json:"cnpj"`
 }
 
-func (q *Queries) CreateEmpresa(ctx context.Context, arg CreateEmpresaParams) (Empresa, error) {
+type CreateEmpresaRow struct {
+	ID           uuid.UUID `json:"id"`
+	Nome         string    `json:"nome"`
+	Cnpj         string    `json:"cnpj"`
+	Codigo       string    `json:"codigo"`
+	Ativo        bool      `json:"ativo"`
+	CriadoEm     time.Time `json:"criado_em"`
+	AtualizadoEm time.Time `json:"atualizado_em"`
+}
+
+func (q *Queries) CreateEmpresa(ctx context.Context, arg CreateEmpresaParams) (CreateEmpresaRow, error) {
 	row := q.db.QueryRow(ctx, createEmpresa, arg.Nome, arg.Cnpj)
-	var i Empresa
+	var i CreateEmpresaRow
 	err := row.Scan(
 		&i.ID,
 		&i.Nome,
 		&i.Cnpj,
+		&i.Codigo,
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
@@ -47,18 +59,29 @@ func (q *Queries) DeleteEmpresa(ctx context.Context, id uuid.UUID) error {
 }
 
 const getEmpresa = `-- name: GetEmpresa :one
-SELECT id, nome, cnpj, ativo, criado_em, atualizado_em
+SELECT id, nome, cnpj, codigo, ativo, criado_em, atualizado_em
 FROM empresas
 WHERE id = $1
 `
 
-func (q *Queries) GetEmpresa(ctx context.Context, id uuid.UUID) (Empresa, error) {
+type GetEmpresaRow struct {
+	ID           uuid.UUID `json:"id"`
+	Nome         string    `json:"nome"`
+	Cnpj         string    `json:"cnpj"`
+	Codigo       string    `json:"codigo"`
+	Ativo        bool      `json:"ativo"`
+	CriadoEm     time.Time `json:"criado_em"`
+	AtualizadoEm time.Time `json:"atualizado_em"`
+}
+
+func (q *Queries) GetEmpresa(ctx context.Context, id uuid.UUID) (GetEmpresaRow, error) {
 	row := q.db.QueryRow(ctx, getEmpresa, id)
-	var i Empresa
+	var i GetEmpresaRow
 	err := row.Scan(
 		&i.ID,
 		&i.Nome,
 		&i.Cnpj,
+		&i.Codigo,
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
@@ -67,18 +90,60 @@ func (q *Queries) GetEmpresa(ctx context.Context, id uuid.UUID) (Empresa, error)
 }
 
 const getEmpresaByCNPJ = `-- name: GetEmpresaByCNPJ :one
-SELECT id, nome, cnpj, ativo, criado_em, atualizado_em
+SELECT id, nome, cnpj, codigo, ativo, criado_em, atualizado_em
 FROM empresas
 WHERE cnpj = $1
 `
 
-func (q *Queries) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (Empresa, error) {
+type GetEmpresaByCNPJRow struct {
+	ID           uuid.UUID `json:"id"`
+	Nome         string    `json:"nome"`
+	Cnpj         string    `json:"cnpj"`
+	Codigo       string    `json:"codigo"`
+	Ativo        bool      `json:"ativo"`
+	CriadoEm     time.Time `json:"criado_em"`
+	AtualizadoEm time.Time `json:"atualizado_em"`
+}
+
+func (q *Queries) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (GetEmpresaByCNPJRow, error) {
 	row := q.db.QueryRow(ctx, getEmpresaByCNPJ, cnpj)
-	var i Empresa
+	var i GetEmpresaByCNPJRow
 	err := row.Scan(
 		&i.ID,
 		&i.Nome,
 		&i.Cnpj,
+		&i.Codigo,
+		&i.Ativo,
+		&i.CriadoEm,
+		&i.AtualizadoEm,
+	)
+	return i, err
+}
+
+const getEmpresaByCodigo = `-- name: GetEmpresaByCodigo :one
+SELECT id, nome, cnpj, codigo, ativo, criado_em, atualizado_em
+FROM empresas
+WHERE lower(codigo) = lower($1)
+`
+
+type GetEmpresaByCodigoRow struct {
+	ID           uuid.UUID `json:"id"`
+	Nome         string    `json:"nome"`
+	Cnpj         string    `json:"cnpj"`
+	Codigo       string    `json:"codigo"`
+	Ativo        bool      `json:"ativo"`
+	CriadoEm     time.Time `json:"criado_em"`
+	AtualizadoEm time.Time `json:"atualizado_em"`
+}
+
+func (q *Queries) GetEmpresaByCodigo(ctx context.Context, lower string) (GetEmpresaByCodigoRow, error) {
+	row := q.db.QueryRow(ctx, getEmpresaByCodigo, lower)
+	var i GetEmpresaByCodigoRow
+	err := row.Scan(
+		&i.ID,
+		&i.Nome,
+		&i.Cnpj,
+		&i.Codigo,
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
@@ -87,7 +152,7 @@ func (q *Queries) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (Empresa, e
 }
 
 const listEmpresas = `-- name: ListEmpresas :many
-SELECT id, nome, cnpj, ativo, criado_em, atualizado_em
+SELECT id, nome, cnpj, codigo, ativo, criado_em, atualizado_em
 FROM empresas
 WHERE ativo = true
 ORDER BY nome
@@ -99,19 +164,30 @@ type ListEmpresasParams struct {
 	Offset int32 `json:"offset"`
 }
 
-func (q *Queries) ListEmpresas(ctx context.Context, arg ListEmpresasParams) ([]Empresa, error) {
+type ListEmpresasRow struct {
+	ID           uuid.UUID `json:"id"`
+	Nome         string    `json:"nome"`
+	Cnpj         string    `json:"cnpj"`
+	Codigo       string    `json:"codigo"`
+	Ativo        bool      `json:"ativo"`
+	CriadoEm     time.Time `json:"criado_em"`
+	AtualizadoEm time.Time `json:"atualizado_em"`
+}
+
+func (q *Queries) ListEmpresas(ctx context.Context, arg ListEmpresasParams) ([]ListEmpresasRow, error) {
 	rows, err := q.db.Query(ctx, listEmpresas, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Empresa{}
+	items := []ListEmpresasRow{}
 	for rows.Next() {
-		var i Empresa
+		var i ListEmpresasRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Nome,
 			&i.Cnpj,
+			&i.Codigo,
 			&i.Ativo,
 			&i.CriadoEm,
 			&i.AtualizadoEm,
@@ -130,7 +206,7 @@ const updateEmpresa = `-- name: UpdateEmpresa :one
 UPDATE empresas
 SET nome = $2, cnpj = $3, ativo = $4, atualizado_em = NOW()
 WHERE id = $1
-RETURNING id, nome, cnpj, ativo, criado_em, atualizado_em
+RETURNING id, nome, cnpj, codigo, ativo, criado_em, atualizado_em
 `
 
 type UpdateEmpresaParams struct {
@@ -140,18 +216,29 @@ type UpdateEmpresaParams struct {
 	Ativo bool      `json:"ativo"`
 }
 
-func (q *Queries) UpdateEmpresa(ctx context.Context, arg UpdateEmpresaParams) (Empresa, error) {
+type UpdateEmpresaRow struct {
+	ID           uuid.UUID `json:"id"`
+	Nome         string    `json:"nome"`
+	Cnpj         string    `json:"cnpj"`
+	Codigo       string    `json:"codigo"`
+	Ativo        bool      `json:"ativo"`
+	CriadoEm     time.Time `json:"criado_em"`
+	AtualizadoEm time.Time `json:"atualizado_em"`
+}
+
+func (q *Queries) UpdateEmpresa(ctx context.Context, arg UpdateEmpresaParams) (UpdateEmpresaRow, error) {
 	row := q.db.QueryRow(ctx, updateEmpresa,
 		arg.ID,
 		arg.Nome,
 		arg.Cnpj,
 		arg.Ativo,
 	)
-	var i Empresa
+	var i UpdateEmpresaRow
 	err := row.Scan(
 		&i.ID,
 		&i.Nome,
 		&i.Cnpj,
+		&i.Codigo,
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,

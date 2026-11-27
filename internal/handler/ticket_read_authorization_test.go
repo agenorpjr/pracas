@@ -28,7 +28,7 @@ func ticketReadFixture() (*mockTicketQuerier, *auth.JWTManager, uuid.UUID, uuid.
 		ticketsTotal: 1,
 	}
 	q.tickets = []querier.Ticket{*q.ticket}
-	return q, auth.NewJWTManager("ticket-read-test-secret", time.Hour), companyID, lojaID, userID, ticketID
+	return q, auth.NewJWTManager("ticket-read-test-secret", 15*time.Minute, 7*24*time.Hour), companyID, lojaID, userID, ticketID
 }
 
 func ticketReadRouter(q *mockTicketQuerier, jwt *auth.JWTManager) chi.Router {

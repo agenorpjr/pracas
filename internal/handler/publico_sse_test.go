@@ -112,7 +112,7 @@ func (f *fakePublicoQuerier) GetChamadosByPraca(ctx context.Context, pracaID uui
 
 func newPublicoHandler(t *testing.T, fq *fakePublicoQuerier) *Handler {
 	t.Helper()
-	h := NewHandler(fq, auth.NewJWTManager("test-secret", time.Hour), nil)
+	h := NewHandler(fq, auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour), nil)
 	t.Cleanup(h.GetSSEHub().Close)
 	return h
 }

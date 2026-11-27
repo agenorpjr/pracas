@@ -1,6 +1,7 @@
 export interface LoginRequest {
   email: string
   senha: string
+  empresa_codigo?: string
 }
 
 export interface UsuarioResponse {
@@ -17,8 +18,14 @@ export interface UsuarioResponse {
 }
 
 export interface LoginResponse {
-  token: string
+  access_token: string
+  refresh_token: string
   usuario: UsuarioResponse
+}
+
+export interface RefreshResponse {
+  access_token: string
+  refresh_token: string
 }
 
 export interface MeResponse {

@@ -52,6 +52,8 @@ func CORS(cfg *CORSConfig) func(http.Handler) http.Handler {
 			if allowOrigin != "" {
 				w.Header().Set("Access-Control-Allow-Origin", allowOrigin)
 				w.Header().Set("Vary", "Origin")
+				// Send credentials on both preflight AND real responses (item 5.15).
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
 			}
 
 			// Handle preflight requests.
@@ -59,9 +61,6 @@ func CORS(cfg *CORSConfig) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Accept, Authorization, Content-Type, X-CSRF-Token")
 				w.Header().Set("Access-Control-Max-Age", "86400")
-				if allowOrigin != "" {
-					w.Header().Set("Access-Control-Allow-Credentials", "true")
-				}
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}

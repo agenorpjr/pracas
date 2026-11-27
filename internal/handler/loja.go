@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/rs/zerolog/log"
 )
@@ -42,6 +44,8 @@ func writePracaLojaAuthorizationError(w http.ResponseWriter, err error) {
 		http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
 	case errors.Is(err, auth.ErrLojaNaoEncontrada), errors.Is(err, auth.ErrLojaForaEscopo):
 		http.Error(w, "Loja not found", http.StatusNotFound)
+	case errors.Is(err, auth.ErrLojaInativa):
+		http.Error(w, "Store is inactive", http.StatusForbidden)
 	default:
 		log.Error().Err(err).Msg("Failed to authorize loja access for praça management")
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
@@ -90,7 +94,9 @@ func (h *Handler) CreateLoja(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req CreateLojaRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
 		log.Debug().Err(err).Msg("Invalid create loja request")
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
@@ -157,21 +163,19 @@ func (h *Handler) ListLojas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Filtra pelo escopo real de loja. Um gestor restrito à loja A não deve
-	// enxergar as demais lojas da empresa.
+	// Otimização 5.8: carregar permissões uma vez e filtrar em memória
+	papeisPermissoes, err := h.querier.GetUsuarioPapeisWithPermissoes(r.Context(), claims.UsuarioID)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to get user roles and permissions")
+		http.Error(w, "Failed to list lojas", http.StatusInternalServerError)
+		return
+	}
+
+	// Filtra pelo escopo real de loja usando permissões pré-carregadas
 	response := make([]LojaResponse, 0, len(lojas))
 	for _, l := range lojas {
-		if _, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, l.ID, "loja.gerenciar"); err != nil {
-			if errors.Is(err, auth.ErrLojaForaEscopo) || errors.Is(err, auth.ErrLojaNaoEncontrada) {
-				continue
-			}
-			if errors.Is(err, auth.ErrSemPermissaoPraca) || errors.Is(err, auth.ErrSemPermissaoTicket) {
-				http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
-				return
-			}
-			log.Error().Err(err).Str("loja_id", l.ID.String()).Msg("Failed to authorize store listing")
-			http.Error(w, "Failed to list lojas", http.StatusInternalServerError)
-			return
+		if !h.authSvc.HasLojaManagementScope(papeisPermissoes, claims.UsuarioID, l.ID) {
+			continue
 		}
 		response = append(response, toLojaResponse(l))
 	}
@@ -240,13 +244,31 @@ func (h *Handler) UpdateLoja(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req CreateLojaRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
 	if req.Nome == "" || req.Codigo == "" {
 		http.Error(w, "Nome and codigo are required", http.StatusBadRequest)
+		return
+	}
+
+	// Verifica se o código já existe em outra loja da mesma empresa
+	existing, err := h.querier.GetLojaByCodigoAndEmpresaExclude(r.Context(), querier.GetLojaByCodigoAndEmpresaExcludeParams{
+		EmpresaID: claims.EmpresaID,
+		Codigo:    req.Codigo,
+		ID:        lojaID,
+	})
+	if err == nil && existing.ID != uuid.Nil {
+		http.Error(w, "Store code already exists in this company", http.StatusConflict)
+		return
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, sql.ErrNoRows) {
+		log.Error().Err(err).Msg("Failed to check store code uniqueness")
+		http.Error(w, "Failed to update loja", http.StatusInternalServerError)
 		return
 	}
 
@@ -309,6 +331,30 @@ func (h *Handler) DeleteLoja(w http.ResponseWriter, r *http.Request) {
 	}
 	if loja.EmpresaID != claims.EmpresaID {
 		http.Error(w, "Loja not found", http.StatusNotFound)
+		return
+	}
+
+	// Verifica se há praças ativas nesta loja
+	activePracasCount, err := h.querier.CountActivePracasByLoja(r.Context(), lojaID)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to check active pracas")
+		http.Error(w, "Failed to delete loja", http.StatusInternalServerError)
+		return
+	}
+	if activePracasCount > 0 {
+		http.Error(w, "Cannot delete loja: there are active pracas in this store", http.StatusConflict)
+		return
+	}
+
+	// Verifica se há tickets abertos nesta loja
+	activeTicketsCount, err := h.querier.CountActiveTicketsByLoja(r.Context(), lojaID)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to check active tickets")
+		http.Error(w, "Failed to delete loja", http.StatusInternalServerError)
+		return
+	}
+	if activeTicketsCount > 0 {
+		http.Error(w, "Cannot delete loja: there are open tickets in this store", http.StatusConflict)
 		return
 	}
 

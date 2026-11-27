@@ -32,6 +32,10 @@ SET nome = $3, descricao = $4, cor = $5, ordem_exibicao = $6, ativa = $7, atuali
 WHERE id = $1 AND loja_id = $2
 RETURNING id, loja_id, nome, descricao, cor, ordem_exibicao, ativa, criado_em, atualizado_em;
 
+-- name: CountActiveTicketPracasByPraca :one
+SELECT COUNT(*) FROM ticket_pracas
+WHERE praca_id = $1 AND status IN ('PENDENTE', 'PRONTO', 'CHAMADO');
+
 -- name: DeletePraca :exec
 DELETE FROM pracas
 WHERE id = $1 AND loja_id = $2;

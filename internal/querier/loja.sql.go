@@ -11,6 +11,30 @@ import (
 	"github.com/google/uuid"
 )
 
+const countActivePracasByLoja = `-- name: CountActivePracasByLoja :one
+SELECT COUNT(*) FROM pracas
+WHERE loja_id = $1 AND ativa = true
+`
+
+func (q *Queries) CountActivePracasByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActivePracasByLoja, lojaID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countActiveTicketsByLoja = `-- name: CountActiveTicketsByLoja :one
+SELECT COUNT(*) FROM tickets
+WHERE loja_id = $1 AND status = 'ABERTO'
+`
+
+func (q *Queries) CountActiveTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveTicketsByLoja, lojaID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createLoja = `-- name: CreateLoja :one
 INSERT INTO lojas (empresa_id, nome, codigo)
 VALUES ($1, $2, $3)
@@ -87,6 +111,33 @@ type GetLojaByCodigoAndEmpresaParams struct {
 
 func (q *Queries) GetLojaByCodigoAndEmpresa(ctx context.Context, arg GetLojaByCodigoAndEmpresaParams) (Loja, error) {
 	row := q.db.QueryRow(ctx, getLojaByCodigoAndEmpresa, arg.EmpresaID, arg.Codigo)
+	var i Loja
+	err := row.Scan(
+		&i.ID,
+		&i.EmpresaID,
+		&i.Nome,
+		&i.Codigo,
+		&i.Ativo,
+		&i.CriadoEm,
+		&i.AtualizadoEm,
+	)
+	return i, err
+}
+
+const getLojaByCodigoAndEmpresaExclude = `-- name: GetLojaByCodigoAndEmpresaExclude :one
+SELECT id, empresa_id, nome, codigo, ativo, criado_em, atualizado_em
+FROM lojas
+WHERE empresa_id = $1 AND codigo = $2 AND id != $3
+`
+
+type GetLojaByCodigoAndEmpresaExcludeParams struct {
+	EmpresaID uuid.UUID `json:"empresa_id"`
+	Codigo    string    `json:"codigo"`
+	ID        uuid.UUID `json:"id"`
+}
+
+func (q *Queries) GetLojaByCodigoAndEmpresaExclude(ctx context.Context, arg GetLojaByCodigoAndEmpresaExcludeParams) (Loja, error) {
+	row := q.db.QueryRow(ctx, getLojaByCodigoAndEmpresaExclude, arg.EmpresaID, arg.Codigo, arg.ID)
 	var i Loja
 	err := row.Scan(
 		&i.ID,

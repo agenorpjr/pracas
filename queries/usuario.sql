@@ -18,6 +18,16 @@ SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atual
 FROM usuarios
 WHERE email = $1;
 
+-- name: GetUsuariosByEmail :many
+-- Login multi-tenant: retorna todos os usuários com o e-mail (case-insensitive)
+-- junto do código da empresa, para desambiguar quando o e-mail se repete entre tenants.
+SELECT u.id, u.empresa_id, u.loja_id, u.nome, u.email, u.senha_hash, u.ativo, u.criado_em, u.atualizado_em,
+       e.codigo AS empresa_codigo
+FROM usuarios u
+JOIN empresas e ON e.id = u.empresa_id
+WHERE lower(u.email) = lower($1)
+ORDER BY u.criado_em, u.id;
+
 -- name: ListUsuarios :many
 SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em
 FROM usuarios

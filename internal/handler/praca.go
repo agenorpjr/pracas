@@ -201,7 +201,7 @@ func (h *Handler) CreatePraca(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req CreatePracaRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		log.Debug().Err(err).Msg("Invalid create praca request")
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
@@ -426,7 +426,7 @@ func (h *Handler) UpdatePraca(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req UpdatePracaRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		log.Debug().Err(err).Msg("Invalid update praca request")
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
@@ -544,6 +544,18 @@ func (h *Handler) DeletePraca(w http.ResponseWriter, r *http.Request) {
 	// Autoriza desativação apenas dentro do escopo de loja do usuário.
 	if _, err := h.authSvc.AuthorizePracaManagementLoja(r.Context(), claims.UsuarioID, praca.LojaID); err != nil {
 		writePracaLojaAuthorizationError(w, err)
+		return
+	}
+
+	// Verifica se há tickets ativos vinculados a esta praça
+	activeCount, err := h.querier.CountActiveTicketPracasByPraca(r.Context(), pracaID)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to check active ticket pracas")
+		http.Error(w, "Failed to delete praca", http.StatusInternalServerError)
+		return
+	}
+	if activeCount > 0 {
+		http.Error(w, "Cannot delete praca: there are active tickets linked to this praca", http.StatusConflict)
 		return
 	}
 

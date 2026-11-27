@@ -7,6 +7,7 @@ import (
 	"chamada-pracas/internal/auth"
 	"chamada-pracas/internal/events"
 	"chamada-pracas/internal/querier"
+	"chamada-pracas/internal/ratelimit"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,13 +19,14 @@ type dbPinger interface {
 }
 
 type Handler struct {
-	querier    querier.Querier
-	jwtManager *auth.JWTManager
-	db         *pgxpool.Pool
-	dbPinger   dbPinger
-	eventHub   *events.EventHub
-	sseHub     *events.SSEHub
-	authSvc    *auth.AuthorizationService
+	querier          querier.Querier
+	jwtManager       *auth.JWTManager
+	db               *pgxpool.Pool
+	dbPinger         dbPinger
+	eventHub         *events.EventHub
+	sseHub           *events.SSEHub
+	authSvc          *auth.AuthorizationService
+	loginRateLimiter *ratelimit.LoginRateLimiter
 	// location define o fuso da data de referência dos tickets. Default UTC
 	// preserva o comportamento dos testes; main.go injeta o fuso da operação.
 	location *time.Location
@@ -39,14 +41,21 @@ type Handler struct {
 func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool) *Handler {
 	eventHub := events.NewEventHub()
 	sseHub := events.NewSSEHub(eventHub)
+
+	// Create rate limiters
+	ipLimiter := ratelimit.NewMemoryRateLimiter()
+	emailLimiter := ratelimit.NewMemoryRateLimiter()
+	loginRateLimiter := ratelimit.NewLoginRateLimiter(ipLimiter, emailLimiter)
+
 	h := &Handler{
-		querier:    q,
-		jwtManager: jwtManager,
-		db:         db,
-		eventHub:   eventHub,
-		sseHub:     sseHub,
-		authSvc:    auth.NewAuthorizationService(q),
-		location:   time.UTC,
+		querier:          q,
+		jwtManager:       jwtManager,
+		db:               db,
+		eventHub:         eventHub,
+		sseHub:           sseHub,
+		authSvc:          auth.NewAuthorizationService(q),
+		loginRateLimiter: loginRateLimiter,
+		location:         time.UTC,
 	}
 	h.dbPinger = h.db
 

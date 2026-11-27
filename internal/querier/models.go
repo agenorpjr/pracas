@@ -18,6 +18,7 @@ type Empresa struct {
 	Ativo        bool      `json:"ativo"`
 	CriadoEm     time.Time `json:"criado_em"`
 	AtualizadoEm time.Time `json:"atualizado_em"`
+	Codigo       string    `json:"codigo"`
 }
 
 type Loja struct {
@@ -61,6 +62,19 @@ type Praca struct {
 	AtualizadoEm  time.Time   `json:"atualizado_em"`
 }
 
+type Sesso struct {
+	ID               uuid.UUID          `json:"id"`
+	UsuarioID        uuid.UUID          `json:"usuario_id"`
+	Jti              string             `json:"jti"`
+	RefreshTokenHash string             `json:"refresh_token_hash"`
+	UserAgent        pgtype.Text        `json:"user_agent"`
+	Ip               pgtype.Text        `json:"ip"`
+	CriadoEm         time.Time          `json:"criado_em"`
+	ExpiraEm         time.Time          `json:"expira_em"`
+	RevogadaEm       pgtype.Timestamptz `json:"revogada_em"`
+	RevogadaMotivo   pgtype.Text        `json:"revogada_motivo"`
+}
+
 type Ticket struct {
 	ID             uuid.UUID          `json:"id"`
 	LojaID         uuid.UUID          `json:"loja_id"`
@@ -70,6 +84,7 @@ type Ticket struct {
 	CriadoEm       time.Time          `json:"criado_em"`
 	AtualizadoEm   time.Time          `json:"atualizado_em"`
 	FinalizadoEm   pgtype.Timestamptz `json:"finalizado_em"`
+	Sequencia      int32              `json:"sequencia"`
 }
 
 type TicketPraca struct {

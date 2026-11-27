@@ -77,7 +77,7 @@ func (s *TicketCancelIntegrationSuite) SetupSuite() {
 	require.NoError(s.T(), s.db.Ping(s.ctx), "falha ao fazer ping no banco de teste")
 
 	s.q = querier.New(s.db)
-	jwtManager := auth.NewJWTManager("chamada-pracas-secret-key-change-in-production", 24*time.Hour)
+	jwtManager := auth.NewJWTManager("chamada-pracas-secret-key-change-in-production", 15*time.Minute, 7*24*time.Hour)
 	s.h = NewHandler(s.q, jwtManager, s.db)
 
 	s.seedData()

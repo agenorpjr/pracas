@@ -1,24 +1,24 @@
 -- name: CreateTicket :one
-INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
-VALUES ($1, $2, $3, 'ABERTO')
-RETURNING id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em;
+INSERT INTO tickets (loja_id, numero_senha, data_referencia, status, sequencia)
+VALUES ($1, $2, $3, 'ABERTO', $4)
+RETURNING id, loja_id, numero_senha, data_referencia, status, sequencia, criado_em, atualizado_em, finalizado_em;
 
 -- name: GetTicket :one
-SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+SELECT id, loja_id, numero_senha, data_referencia, status, sequencia, criado_em, atualizado_em, finalizado_em
 FROM tickets
 WHERE id = $1;
 
 -- name: GetTicketForUpdate :one
 -- Adquire o lock da linha do ticket. Deve ser a primeira operação de qualquer
 -- transição de estado, antes de qualquer alteração em ticket_pracas.
-SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+SELECT id, loja_id, numero_senha, data_referencia, status, sequencia, criado_em, atualizado_em, finalizado_em
 FROM tickets
 WHERE id = $1
 FOR UPDATE;
 
 -- name: GetTicketWithPracas :one
 SELECT
-    t.id, t.loja_id, t.numero_senha, t.data_referencia, t.status, t.criado_em, t.atualizado_em, t.finalizado_em,
+    t.id, t.loja_id, t.numero_senha, t.data_referencia, t.status, t.sequencia, t.criado_em, t.atualizado_em, t.finalizado_em,
     tp.id as tp_id, tp.ticket_id, tp.praca_id, tp.status as tp_status, tp.pronto_em, tp.chamado_em, tp.rechamado_em, tp.retirado_em, tp.criado_em as tp_criado_em, tp.atualizado_em as tp_atualizado_em,
     p.id as p_id, p.loja_id as p_loja_id, p.nome as p_nome, p.descricao as p_descricao, p.cor as p_cor, p.ordem_exibicao as p_ordem_exibicao, p.ativa as p_ativa, p.criado_em as p_criado_em, p.atualizado_em as p_atualizado_em
 FROM tickets t
@@ -28,7 +28,7 @@ WHERE t.id = $1
 ORDER BY p.ordem_exibicao, p.nome;
 
 -- name: ListTicketsByLoja :many
-SELECT id, loja_id, numero_senha, data_referencia, status, criado_em, atualizado_em, finalizado_em
+SELECT id, loja_id, numero_senha, data_referencia, status, sequencia, criado_em, atualizado_em, finalizado_em
 FROM tickets
 WHERE loja_id = $1
 ORDER BY criado_em DESC, id DESC
@@ -112,18 +112,21 @@ WHERE ticket_id = $1 AND praca_id = $2 AND status = 'CHAMADO'
 RETURNING id, ticket_id, praca_id, status, pronto_em, chamado_em, rechamado_em, retirado_em, criado_em, atualizado_em;
 
 -- name: CheckAllPracasRetiradas :one
-SELECT COUNT(*) = 0 as all_retiradas
-FROM ticket_pracas
-WHERE ticket_id = $1 AND status != 'RETIRADO';
+-- Usa NOT EXISTS para evitar finalizar ticket sem ticket_pracas (COUNT(*) = 0 seria true).
+-- Só finaliza se NÃO existir nenhuma praça PENDENTE ou CHAMADA.
+SELECT NOT EXISTS (
+    SELECT 1 FROM ticket_pracas
+    WHERE ticket_id = $1 AND status IN ('PENDENTE', 'CHAMADO')
+);
 
 -- name: GetNextSenhaNumber :one
-SELECT COALESCE(MAX(
-    CASE
-        WHEN numero_senha ~ '^[A-Z][0-9]{3}$' THEN
-            (ASCII(UPPER(SUBSTRING(numero_senha FROM 1 FOR 1))) - 65) * 999 + CAST(SUBSTRING(numero_senha FROM 2 FOR 3) AS INTEGER)
-        ELSE 0
-    END
-), 0) as max_seq
+-- Uses the new sequencia column for O(1) sequence generation
+SELECT COALESCE(MAX(sequencia), 0) as max_seq
+FROM tickets
+WHERE loja_id = $1 AND data_referencia = $2;
+-- name: GetNextSenhaNumberTyped :one
+-- Returns typed int32 for sequence generation
+SELECT COALESCE(MAX(sequencia), 0)::int as max_seq
 FROM tickets
 WHERE loja_id = $1 AND data_referencia = $2;
 

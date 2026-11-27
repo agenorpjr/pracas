@@ -29,14 +29,11 @@ services:
       - API_HOST=0.0.0.0
       - ENV=development
       - APP_TIMEZONE=America/Sao_Paulo
-      - REDIS_URL=redis://redis:6379
       - CORS_ALLOWED_ORIGINS=http://localhost:8080,http://localhost:3000,http://localhost:8081,https://localhost:8443
       - LOG_LEVEL=debug
       - LOG_FORMAT=console
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     restart: unless-stopped
     ports:
@@ -88,20 +85,5 @@ services:
       -c work_mem=16MB
       -c max_connections=50
 
-  redis:
-    image: redis:7-alpine
-    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
-    volumes:
-      - redis_dev_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-
 volumes:
   postgres_dev_data:
-  redis_dev_data:

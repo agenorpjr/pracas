@@ -143,6 +143,25 @@ func (q *Queries) ListPapeisByUsuario(ctx context.Context, usuarioID uuid.UUID) 
 	return items, nil
 }
 
+const removePapelByNomeFromUsuario = `-- name: RemovePapelByNomeFromUsuario :exec
+DELETE FROM usuario_papeis
+WHERE usuario_id = $1 AND papel_id IN (
+    SELECT p.id FROM papeis p WHERE p.empresa_id = $2 AND p.nome = $3
+)
+`
+
+type RemovePapelByNomeFromUsuarioParams struct {
+	UsuarioID uuid.UUID `json:"usuario_id"`
+	EmpresaID uuid.UUID `json:"empresa_id"`
+	Nome      string    `json:"nome"`
+}
+
+// Remove all role assignments for a user matching a specific role name
+func (q *Queries) RemovePapelByNomeFromUsuario(ctx context.Context, arg RemovePapelByNomeFromUsuarioParams) error {
+	_, err := q.db.Exec(ctx, removePapelByNomeFromUsuario, arg.UsuarioID, arg.EmpresaID, arg.Nome)
+	return err
+}
+
 const removePapelFromUsuario = `-- name: RemovePapelFromUsuario :exec
 DELETE FROM usuario_papeis
 WHERE usuario_id = $1 AND papel_id = $2 AND (loja_id = $3 OR ($3 IS NULL AND loja_id IS NULL))

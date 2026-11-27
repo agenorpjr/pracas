@@ -3,8 +3,8 @@ import { headers } from "next/headers";
 import { LoginResponse, MeResponse } from "./types";
 
 const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:8080";
-const COOKIE_NAME = "auth_token";
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
+const ACCESS_TOKEN_COOKIE = "access_token";
+const REFRESH_TOKEN_COOKIE = "refresh_token";
 const HTTP_TIMEOUT_MS = 10_000;
 
 // Detecta HTTPS via header X-Forwarded-Proto (nginx proxy) ou variável de ambiente
@@ -33,17 +33,71 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: nu
   }
 }
 
-export async function loginAction(email: string, senha: string): Promise<{ success: boolean; error?: string }> {
+function setAuthCookies(cookieStore: Awaited<ReturnType<typeof cookies>>, accessToken: string, refreshToken: string, isHttps: boolean) {
+  // In development with self-signed certs, browsers block Secure cookies.
+  // Use SameSite=lax and Secure=false in development even with HTTPS.
+  const isDev = process.env.NODE_ENV === "development";
+  const sameSite = isDev ? "lax" : (isHttps ? "none" : "lax");
+  const secure = isHttps && !isDev;
+
+  // Access token cookie (15 min)
+  cookieStore.set(ACCESS_TOKEN_COOKIE, accessToken, {
+    httpOnly: true,
+    secure,
+    sameSite,
+    maxAge: 15 * 60, // 15 minutes
+    path: "/",
+  });
+
+  // Refresh token cookie (7 days)
+  cookieStore.set(REFRESH_TOKEN_COOKIE, refreshToken, {
+    httpOnly: true,
+    secure,
+    sameSite,
+    maxAge: 60 * 60 * 24 * 7, // 7 days
+    path: "/",
+  });
+}
+
+function clearAuthCookies(cookieStore: Awaited<ReturnType<typeof cookies>>, isHttps: boolean) {
+  const isDev = process.env.NODE_ENV === "development";
+  const sameSite = isDev ? "lax" : (isHttps ? "none" : "lax");
+  const secure = isHttps && !isDev;
+
+  cookieStore.set(ACCESS_TOKEN_COOKIE, "", {
+    httpOnly: true,
+    secure,
+    sameSite,
+    maxAge: -1,
+    path: "/",
+  });
+  cookieStore.set(REFRESH_TOKEN_COOKIE, "", {
+    httpOnly: true,
+    secure,
+    sameSite,
+    maxAge: -1,
+    path: "/",
+  });
+}
+
+export async function loginAction(email: string, senha: string, empresaCodigo?: string): Promise<{ success: boolean; error?: string }> {
   try {
+    const body: { email: string; senha: string; empresa_codigo?: string } = { email, senha };
+    if (empresaCodigo) {
+      body.empresa_codigo = empresaCodigo;
+    }
     const res = await fetchWithTimeout(`${BACKEND_URL}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, senha }),
+      body: JSON.stringify(body),
     }, HTTP_TIMEOUT_MS);
 
     if (!res.ok) {
       if (res.status === 401) {
         return { success: false, error: "Credenciais inválidas" };
+      }
+      if (res.status === 429) {
+        return { success: false, error: "Muitas tentativas. Tente novamente mais tarde." };
       }
       if (res.status >= 500) {
         return { success: false, error: "Serviço indisponível. Tente novamente mais tarde." };
@@ -56,13 +110,7 @@ export async function loginAction(email: string, senha: string): Promise<{ succe
 
     const cookieStore = await cookies();
     const isHttps = await isHttpsRequest();
-    cookieStore.set(COOKIE_NAME, data.token, {
-      httpOnly: true,
-      secure: isHttps,
-      sameSite: isHttps ? "none" : "lax",
-      maxAge: COOKIE_MAX_AGE,
-      path: "/",
-    });
+    setAuthCookies(cookieStore, data.access_token, data.refresh_token, isHttps);
 
     return { success: true };
   } catch (e) {
@@ -75,7 +123,22 @@ export async function loginAction(email: string, senha: string): Promise<{ succe
 
 export async function logoutAction(): Promise<void> {
   const cookieStore = await cookies();
-  cookieStore.delete(COOKIE_NAME);
+  const isHttps = await isHttpsRequest();
+  clearAuthCookies(cookieStore, isHttps);
+  
+  // Also call backend logout to revoke session
+  try {
+    const accessToken = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
+    await fetchWithTimeout(`${BACKEND_URL}/api/v1/auth/logout`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+    }, HTTP_TIMEOUT_MS);
+  } catch {
+    // Ignore errors - cookies are already cleared
+  }
 }
 
 export type GetMeResult =
@@ -84,9 +147,9 @@ export type GetMeResult =
 
 export async function getMeAction(): Promise<GetMeResult> {
   const cookieStore = await cookies();
-  const token = cookieStore.get(COOKIE_NAME)?.value;
+  const accessToken = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
 
-  if (!token) {
+  if (!accessToken) {
     return { ok: false, reason: "no_session", message: "Sessão não encontrada" };
   }
 
@@ -94,14 +157,20 @@ export async function getMeAction(): Promise<GetMeResult> {
     const res = await fetchWithTimeout(`${BACKEND_URL}/api/v1/me`, {
       method: "GET",
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
       cache: "no-store",
     }, HTTP_TIMEOUT_MS);
 
     if (res.status === 401) {
-      return { ok: false, reason: "invalid_session", message: "Sessão expirada ou inválida" };
+      // Try to refresh token
+      const refreshed = await refreshTokenAction();
+      if (!refreshed) {
+        return { ok: false, reason: "invalid_session", message: "Sessão expirada ou inválida" };
+      }
+      // Retry with new token
+      return getMeAction();
     }
 
     if (res.status >= 500) {
@@ -122,7 +191,40 @@ export async function getMeAction(): Promise<GetMeResult> {
   }
 }
 
-export async function getToken(): Promise<string | null> {
+export async function refreshTokenAction(): Promise<boolean> {
+  try {
+    const cookieStore = await cookies();
+    const refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
+    
+    if (!refreshToken) {
+      return false;
+    }
+
+    const res = await fetchWithTimeout(`${BACKEND_URL}/api/v1/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    }, HTTP_TIMEOUT_MS);
+
+    if (!res.ok) {
+      return false;
+    }
+
+    const data = await res.json();
+    const isHttps = await isHttpsRequest();
+    setAuthCookies(cookieStore, data.access_token, data.refresh_token, isHttps);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getAccessToken(): Promise<string | null> {
   const cookieStore = await cookies();
-  return cookieStore.get(COOKIE_NAME)?.value ?? null;
+  return cookieStore.get(ACCESS_TOKEN_COOKIE)?.value ?? null;
+}
+
+export async function getRefreshToken(): Promise<string | null> {
+  const cookieStore = await cookies();
+  return cookieStore.get(REFRESH_TOKEN_COOKIE)?.value ?? null;
 }

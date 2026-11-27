@@ -79,7 +79,7 @@ func (s *HTTPIntegrationTestSuite) SetupSuite() {
 	s.q = querier.New(s.db)
 
 	// Configura JWT manager igual ao da aplicação
-	s.jwtManager = auth.NewJWTManager("chamada-pracas-secret-key-change-in-production", 24*time.Hour)
+	s.jwtManager = auth.NewJWTManager("chamada-pracas-secret-key-change-in-production", 15*time.Minute, 7*24*time.Hour)
 
 	// Configura handler e router
 	s.h = NewHandler(s.q, s.jwtManager, s.db)

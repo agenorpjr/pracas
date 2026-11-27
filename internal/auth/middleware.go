@@ -32,7 +32,7 @@ func AuthMiddleware(jwtManager *JWTManager) func(http.Handler) http.Handler {
 			}
 
 			tokenString := strings.TrimPrefix(authHeader, BearerPrefix)
-			claims, err := jwtManager.Verify(tokenString)
+			claims, err := jwtManager.VerifyAccessToken(tokenString)
 			if err != nil {
 				log.Debug().Err(err).Str("path", r.URL.Path).Msg("Invalid token")
 				if errors.Is(err, ErrExpiredToken) {

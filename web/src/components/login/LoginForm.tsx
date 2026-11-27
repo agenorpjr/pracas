@@ -1,7 +1,7 @@
 "use client"
 
 import { useActionState, type CSSProperties } from "react"
-import { AlertCircle, Loader2, Lock, Mail } from "lucide-react"
+import { AlertCircle, Loader2, Lock, Mail, Building2 } from "lucide-react"
 import { login, type LoginActionResult } from "@/lib/auth/actions"
 
 const inputStyle: CSSProperties = {
@@ -116,6 +116,30 @@ export function LoginForm() {
             />
           </div>
         </div>
+
+        {state.needsEmpresaCodigo && (
+          <div>
+            <label htmlFor="login-empresa-codigo" style={labelStyle}>Código da Empresa</label>
+            <div style={{ position: "relative" }}>
+              <Building2 size={19} aria-hidden="true" style={iconStyle} />
+              <input
+                id="login-empresa-codigo"
+                name="empresa_codigo"
+                type="text"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                disabled={pending}
+                style={inputStyle}
+                placeholder="Ex: minha-empresa"
+              />
+            </div>
+            <p style={{ marginTop: 6, fontSize: 12, color: "var(--color-text-secondary)" }}>
+              Este e-mail está cadastrado em múltiplas empresas. Informe o código da sua empresa.
+            </p>
+          </div>
+        )}
 
         {state.error && (
           <div

@@ -1,12 +1,12 @@
 import { isUuid } from "@/lib/api/types";
-import { getToken } from "@/lib/auth/server";
+import { getAccessToken } from "@/lib/auth/server";
 
 const BACKEND_URL = (process.env.BACKEND_URL || "http://localhost:8080").replace(/\/$/, "");
 
 export async function GET(request: Request, { params }: { params: Promise<{ lojaId: string }> }) {
   const { lojaId } = await params;
   if (!isUuid(lojaId)) return new Response("Invalid loja_id", { status: 400 });
-  const token = await getToken();
+  const token = await getAccessToken();
   if (!token) return new Response("Session required", { status: 401 });
   try {
     const upstream = await fetch(`${BACKEND_URL}/api/v1/publico/painel/${encodeURIComponent(lojaId)}/stream`, {

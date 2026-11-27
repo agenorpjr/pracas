@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { listLojasAction } from "@/lib/api/lojas-actions";
 import { LojasList } from "@/components/dashboard/LojasList";
 import { CreateLojaForm } from "@/components/dashboard/CreateLojaForm";
@@ -42,7 +43,9 @@ export default async function DashboardPage() {
           </p>
         </div>
 
-        <CreateLojaForm />
+        <Suspense fallback={<div className="mb-4">Carregando formulário...</div>}>
+          <CreateLojaForm />
+        </Suspense>
         <LojasList
           key={`${initialData.length}-${initialData[0]?.id ?? "empty"}`}
           initialData={initialData}

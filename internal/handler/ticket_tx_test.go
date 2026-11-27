@@ -65,14 +65,24 @@ type fakeTxQuerier struct {
 	retirarCalls  int
 }
 
-func (f *fakeTxQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+func (f *fakeTxQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.GetTicketForUpdateRow, error) {
 	if f.err != nil {
-		return querier.Ticket{}, f.err
+		return querier.GetTicketForUpdateRow{}, f.err
 	}
 	if f.ticket == nil || f.ticket.ID != id {
-		return querier.Ticket{}, pgx.ErrNoRows
+		return querier.GetTicketForUpdateRow{}, pgx.ErrNoRows
 	}
-	return *f.ticket, nil
+	return querier.GetTicketForUpdateRow{
+		ID:             f.ticket.ID,
+		LojaID:         f.ticket.LojaID,
+		NumeroSenha:    f.ticket.NumeroSenha,
+		DataReferencia: f.ticket.DataReferencia,
+		Status:         f.ticket.Status,
+		Sequencia:      f.ticket.Sequencia,
+		CriadoEm:       f.ticket.CriadoEm,
+		AtualizadoEm:   f.ticket.AtualizadoEm,
+		FinalizadoEm:   f.ticket.FinalizadoEm,
+	}, nil
 }
 
 func (f *fakeTxQuerier) GetLoja(ctx context.Context, id uuid.UUID) (querier.Loja, error) {
@@ -89,23 +99,41 @@ func (f *fakeTxQuerier) GetPraca(ctx context.Context, id uuid.UUID) (querier.Pra
 	return *f.praca, nil
 }
 
-func (f *fakeTxQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+func (f *fakeTxQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.CancelTicketRow, error) {
 	f.cancelCalls++
 	if f.ticket == nil || f.ticket.Status != "ABERTO" {
-		return querier.Ticket{}, pgx.ErrNoRows
+		return querier.CancelTicketRow{}, pgx.ErrNoRows
 	}
 	f.ticket.Status = "CANCELADO"
-	return *f.ticket, nil
+	return querier.CancelTicketRow{
+		ID:             f.ticket.ID,
+		LojaID:         f.ticket.LojaID,
+		NumeroSenha:    f.ticket.NumeroSenha,
+		DataReferencia: f.ticket.DataReferencia,
+		Status:         f.ticket.Status,
+		CriadoEm:       f.ticket.CriadoEm,
+		AtualizadoEm:   f.ticket.AtualizadoEm,
+		FinalizadoEm:   f.ticket.FinalizadoEm,
+	}, nil
 }
 
-func (f *fakeTxQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
+func (f *fakeTxQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.FinalizeTicketRow, error) {
 	f.finalizeCalls++
 	if f.ticket == nil || f.ticket.Status != "ABERTO" {
-		return querier.Ticket{}, pgx.ErrNoRows
+		return querier.FinalizeTicketRow{}, pgx.ErrNoRows
 	}
 	f.ticket.Status = "FINALIZADO"
 	f.ticket.FinalizadoEm = pgtype.Timestamptz{Time: time.Now(), Valid: true}
-	return *f.ticket, nil
+	return querier.FinalizeTicketRow{
+		ID:             f.ticket.ID,
+		LojaID:         f.ticket.LojaID,
+		NumeroSenha:    f.ticket.NumeroSenha,
+		DataReferencia: f.ticket.DataReferencia,
+		Status:         f.ticket.Status,
+		CriadoEm:       f.ticket.CriadoEm,
+		AtualizadoEm:   f.ticket.AtualizadoEm,
+		FinalizadoEm:   f.ticket.FinalizadoEm,
+	}, nil
 }
 
 func (f *fakeTxQuerier) UpdateTicketPracaPronto(ctx context.Context, arg querier.UpdateTicketPracaProntoParams) (querier.TicketPraca, error) {

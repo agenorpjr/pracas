@@ -58,7 +58,8 @@ func main() {
 		jwtSecret = "chamada-pracas-dev-secret-change-in-production"
 		log.Warn().Msg("Using default JWT secret for development only")
 	}
-	jwtManager := auth.NewJWTManager(jwtSecret, 24*time.Hour)
+	// Access token: 15 min, Refresh token: 7 days
+	jwtManager := auth.NewJWTManager(jwtSecret, 15*time.Minute, 7*24*time.Hour)
 
 	// Initialize handler
 	h := handler.NewHandler(q, jwtManager, database.Pool)
@@ -70,7 +71,6 @@ func main() {
 	// Middleware
 	r.Use(middleware.Recovery)
 	r.Use(middleware.Logging)
-	r.Use(middleware.PayloadLimit(middleware.MaxPayloadSize))
 	r.Use(middleware.CORS(middleware.NewCORSConfig(cfg.CORSAllowedOrigins, cfg.IsDevelopment())))
 	r.Use(middleware.SecurityHeaders(!cfg.IsDevelopment()))
 
@@ -80,6 +80,8 @@ func main() {
 
 	// Public routes
 	r.Post("/api/v1/auth/login", h.Login)
+	r.Post("/api/v1/auth/refresh", h.Refresh)
+	r.Post("/api/v1/auth/logout", h.Logout)
 
 	// Admin page (no auth required - login page)
 	h.RegisterAdminRoutes(r)

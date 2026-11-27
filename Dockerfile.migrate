@@ -1,0 +1,13 @@
+# Migration helper — goose + migrations mounted from host
+FROM alpine:3.21
+
+RUN apk add --no-cache ca-certificates bash
+
+RUN go install "github.com/pressly/goose/v3/cmd/goose@v3.29.0"
+
+WORKDIR /app
+
+# Copy migrations (mounted as volume in compose)
+# Migrations are bind-mounted from ./migrations at runtime
+
+ENTRYPOINT ["goose"]

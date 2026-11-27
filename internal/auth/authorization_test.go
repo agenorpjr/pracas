@@ -64,14 +64,22 @@ func (m *mockAuthorizationQuerier) GetLoja(ctx context.Context, id uuid.UUID) (q
 	return querier.Loja{}, pgx.ErrNoRows
 }
 
-func (m *mockAuthorizationQuerier) GetEmpresa(ctx context.Context, id uuid.UUID) (querier.Empresa, error) {
+func (m *mockAuthorizationQuerier) GetEmpresa(ctx context.Context, id uuid.UUID) (querier.GetEmpresaRow, error) {
 	if m.err != nil {
-		return querier.Empresa{}, m.err
+		return querier.GetEmpresaRow{}, m.err
 	}
 	if m.empresa != nil && m.empresa.ID == id {
-		return *m.empresa, nil
+		return querier.GetEmpresaRow{
+			ID:           m.empresa.ID,
+			Nome:         m.empresa.Nome,
+			Cnpj:         m.empresa.Cnpj,
+			Codigo:       m.empresa.Codigo,
+			Ativo:        m.empresa.Ativo,
+			CriadoEm:     m.empresa.CriadoEm,
+			AtualizadoEm: m.empresa.AtualizadoEm,
+		}, nil
 	}
-	return querier.Empresa{}, pgx.ErrNoRows
+	return querier.GetEmpresaRow{}, pgx.ErrNoRows
 }
 
 func (m *mockAuthorizationQuerier) GetUsuarioPapeisWithPermissoes(ctx context.Context, usuarioID uuid.UUID) ([]querier.GetUsuarioPapeisWithPermissoesRow, error) {
@@ -126,19 +134,43 @@ func (m *mockAuthorizationQuerier) ListLojas(ctx context.Context, arg querier.Li
 }
 
 // Implementar métodos restantes da interface Querier (stubs)
-func (m *mockAuthorizationQuerier) CreateEmpresa(ctx context.Context, arg querier.CreateEmpresaParams) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockAuthorizationQuerier) CreateEmpresa(ctx context.Context, arg querier.CreateEmpresaParams) (querier.CreateEmpresaRow, error) {
+	return querier.CreateEmpresaRow{}, nil
 }
-func (m *mockAuthorizationQuerier) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockAuthorizationQuerier) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (querier.GetEmpresaByCNPJRow, error) {
+	return querier.GetEmpresaByCNPJRow{}, nil
 }
-func (m *mockAuthorizationQuerier) ListEmpresas(ctx context.Context, arg querier.ListEmpresasParams) ([]querier.Empresa, error) {
+func (m *mockAuthorizationQuerier) GetEmpresaByCodigo(ctx context.Context, lower string) (querier.GetEmpresaByCodigoRow, error) {
+	return querier.GetEmpresaByCodigoRow{}, nil
+}
+func (m *mockAuthorizationQuerier) ListEmpresas(ctx context.Context, arg querier.ListEmpresasParams) ([]querier.ListEmpresasRow, error) {
 	return nil, nil
 }
-func (m *mockAuthorizationQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.Empresa, error) {
-	return querier.Empresa{}, nil
+func (m *mockAuthorizationQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.UpdateEmpresaRow, error) {
+	return querier.UpdateEmpresaRow{}, nil
 }
 func (m *mockAuthorizationQuerier) DeleteEmpresa(ctx context.Context, id uuid.UUID) error { return nil }
+func (m *mockAuthorizationQuerier) GetUsuariosByEmail(ctx context.Context, lower string) ([]querier.GetUsuariosByEmailRow, error) {
+	return nil, nil
+}
+func (m *mockAuthorizationQuerier) CreateSessao(ctx context.Context, arg querier.CreateSessaoParams) (querier.Sesso, error) {
+	return querier.Sesso{}, nil
+}
+func (m *mockAuthorizationQuerier) GetSessaoByJTI(ctx context.Context, jti string) (querier.Sesso, error) {
+	return querier.Sesso{}, nil
+}
+func (m *mockAuthorizationQuerier) GetSessoesByUsuario(ctx context.Context, arg querier.GetSessoesByUsuarioParams) ([]querier.Sesso, error) {
+	return nil, nil
+}
+func (m *mockAuthorizationQuerier) RevogarSessao(ctx context.Context, arg querier.RevogarSessaoParams) error {
+	return nil
+}
+func (m *mockAuthorizationQuerier) RevogarTodasSessoesUsuario(ctx context.Context, usuarioID uuid.UUID) error {
+	return nil
+}
+func (m *mockAuthorizationQuerier) DeleteSessoesExpiradas(ctx context.Context) error {
+	return nil
+}
 func (m *mockAuthorizationQuerier) CreateLoja(ctx context.Context, arg querier.CreateLojaParams) (querier.Loja, error) {
 	return querier.Loja{}, nil
 }
@@ -167,6 +199,9 @@ func (m *mockAuthorizationQuerier) UpdateUsuario(ctx context.Context, arg querie
 	return querier.Usuario{}, nil
 }
 func (m *mockAuthorizationQuerier) UpdateUsuarioSenha(ctx context.Context, arg querier.UpdateUsuarioSenhaParams) error {
+	return nil
+}
+func (m *mockAuthorizationQuerier) RemovePapelByNomeFromUsuario(ctx context.Context, arg querier.RemovePapelByNomeFromUsuarioParams) error {
 	return nil
 }
 func (m *mockAuthorizationQuerier) DeleteUsuario(ctx context.Context, arg querier.DeleteUsuarioParams) error {
@@ -241,16 +276,13 @@ func (m *mockAuthorizationQuerier) DeletePraca(ctx context.Context, arg querier.
 func (m *mockAuthorizationQuerier) CheckAllPracasRetiradas(ctx context.Context, ticketID uuid.UUID) (bool, error) {
 	return false, nil
 }
-func (m *mockAuthorizationQuerier) CreateTicket(ctx context.Context, arg querier.CreateTicketParams) (querier.Ticket, error) {
-	return querier.Ticket{}, nil
-}
-func (m *mockAuthorizationQuerier) GetTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
-	return querier.Ticket{}, nil
+func (m *mockAuthorizationQuerier) CreateTicket(ctx context.Context, arg querier.CreateTicketParams) (querier.CreateTicketRow, error) {
+	return querier.CreateTicketRow{}, nil
 }
 func (m *mockAuthorizationQuerier) GetTicketWithPracas(ctx context.Context, id uuid.UUID) (querier.GetTicketWithPracasRow, error) {
 	return querier.GetTicketWithPracasRow{}, nil
 }
-func (m *mockAuthorizationQuerier) ListTicketsByLoja(ctx context.Context, arg querier.ListTicketsByLojaParams) ([]querier.Ticket, error) {
+func (m *mockAuthorizationQuerier) ListTicketsByLoja(ctx context.Context, arg querier.ListTicketsByLojaParams) ([]querier.ListTicketsByLojaRow, error) {
 	return nil, nil
 }
 func (m *mockAuthorizationQuerier) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
@@ -262,16 +294,24 @@ func (m *mockAuthorizationQuerier) ListTicketPracasByTicketIDs(ctx context.Conte
 func (m *mockAuthorizationQuerier) GetTicketHistoryByPraca(ctx context.Context, arg querier.GetTicketHistoryByPracaParams) ([]querier.GetTicketHistoryByPracaRow, error) {
 	return nil, nil
 }
-func (m *mockAuthorizationQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
-	return querier.Ticket{}, pgx.ErrNoRows
+func (m *mockAuthorizationQuerier) GetTicket(ctx context.Context, id uuid.UUID) (querier.GetTicketRow, error) {
+	return querier.GetTicketRow{}, pgx.ErrNoRows
 }
 
-func (m *mockAuthorizationQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
-	return querier.Ticket{}, pgx.ErrNoRows
+func (m *mockAuthorizationQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.GetTicketForUpdateRow, error) {
+	return querier.GetTicketForUpdateRow{}, pgx.ErrNoRows
 }
 
-func (m *mockAuthorizationQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.Ticket, error) {
-	return querier.Ticket{}, pgx.ErrNoRows
+func (m *mockAuthorizationQuerier) CancelTicket(ctx context.Context, id uuid.UUID) (querier.CancelTicketRow, error) {
+	return querier.CancelTicketRow{}, pgx.ErrNoRows
+}
+
+func (m *mockAuthorizationQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier.FinalizeTicketRow, error) {
+	return querier.FinalizeTicketRow{}, pgx.ErrNoRows
+}
+
+func (m *mockAuthorizationQuerier) GetNextSenhaNumberTyped(ctx context.Context, arg querier.GetNextSenhaNumberTypedParams) (int32, error) {
+	return 0, nil
 }
 func (m *mockAuthorizationQuerier) CreateTicketPraca(ctx context.Context, arg querier.CreateTicketPracaParams) (querier.TicketPraca, error) {
 	return querier.TicketPraca{}, nil
@@ -321,6 +361,22 @@ func (m *mockAuthorizationQuerier) ListUsuariosByPraca(ctx context.Context, prac
 
 func (m *mockAuthorizationQuerier) GetOpenTicketForPracaByNumero(ctx context.Context, arg querier.GetOpenTicketForPracaByNumeroParams) (querier.GetOpenTicketForPracaByNumeroRow, error) {
 	return querier.GetOpenTicketForPracaByNumeroRow{}, pgx.ErrNoRows
+}
+
+func (m *mockAuthorizationQuerier) CountActivePracasByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockAuthorizationQuerier) CountActiveTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockAuthorizationQuerier) CountActiveTicketPracasByPraca(ctx context.Context, pracaID uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockAuthorizationQuerier) GetLojaByCodigoAndEmpresaExclude(ctx context.Context, arg querier.GetLojaByCodigoAndEmpresaExcludeParams) (querier.Loja, error) {
+	return querier.Loja{}, pgx.ErrNoRows
 }
 
 var _ querier.Querier = (*mockAuthorizationQuerier)(nil)

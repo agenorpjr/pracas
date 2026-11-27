@@ -3,7 +3,6 @@ package handler
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/mail"
 	"strconv"
@@ -23,6 +22,7 @@ import (
 )
 
 type CreateUsuarioRequest struct {
+	Papel  string     `json:"papel,omitempty"` // "OPERADOR" ou "PAINEL" — se vazio, usa PAINEL como padrão
 	LojaID *uuid.UUID `json:"loja_id,omitempty"`
 	Nome   string     `json:"nome"`
 	Email  string     `json:"email"`
@@ -58,10 +58,12 @@ type CreatePainelViewerRequest struct {
 }
 
 type UpdateUsuarioAdminRequest struct {
-	Nome  string `json:"nome"`
-	Email string `json:"email"`
-	Senha string `json:"senha,omitempty"`
-	Ativo *bool  `json:"ativo,omitempty"`
+	Papel  string     `json:"papel,omitempty"`   // "OPERADOR" ou "PAINEL" — redefine o papel do usuário
+	LojaID *uuid.UUID `json:"loja_id,omitempty"` // reatribui a loja do usuário
+	Nome   string     `json:"nome"`
+	Email  string     `json:"email"`
+	Senha  string     `json:"senha,omitempty"`
+	Ativo  *bool      `json:"ativo,omitempty"`
 }
 
 // CreateOperador provisions a least-privilege operator scoped to one store
@@ -73,7 +75,7 @@ func (h *Handler) CreateOperador(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req CreateOperadorRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -156,11 +158,12 @@ func (h *Handler) CreateOperador(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to create operator", http.StatusInternalServerError)
 		return
 	}
-	papel, err := qtx.CreatePapel(r.Context(), querier.CreatePapelParams{
-		EmpresaID: claims.EmpresaID, Nome: fmt.Sprintf("OPERADOR_%s", usuario.ID.String()),
+	// Usar papel fixo OPERADOR por empresa (migration 000011)
+	papel, err := qtx.GetPapelByNome(r.Context(), querier.GetPapelByNomeParams{
+		EmpresaID: claims.EmpresaID, Nome: "OPERADOR",
 	})
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to create operator role")
+		log.Error().Err(err).Msg("Fixed OPERADOR role not found")
 		http.Error(w, "Failed to create operator", http.StatusInternalServerError)
 		return
 	}
@@ -208,7 +211,7 @@ func (h *Handler) CreatePainelViewer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req CreatePainelViewerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -269,11 +272,12 @@ func (h *Handler) CreatePainelViewer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to create panel viewer", http.StatusInternalServerError)
 		return
 	}
-	papel, err := qtx.CreatePapel(r.Context(), querier.CreatePapelParams{
-		EmpresaID: claims.EmpresaID, Nome: fmt.Sprintf("PAINEL_%s", usuario.ID.String()),
+	// Usar papel fixo PAINEL por empresa (migration 000011)
+	papel, err := qtx.GetPapelByNome(r.Context(), querier.GetPapelByNomeParams{
+		EmpresaID: claims.EmpresaID, Nome: "PAINEL",
 	})
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to create panel viewer role")
+		log.Error().Err(err).Msg("Fixed PAINEL role not found")
 		http.Error(w, "Failed to create panel viewer", http.StatusInternalServerError)
 		return
 	}
@@ -317,17 +321,31 @@ func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req UpdateUsuarioAdminRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 	req.Nome = strings.TrimSpace(req.Nome)
 	req.Email = strings.TrimSpace(req.Email)
-	hasProfile := req.Nome != "" || req.Email != ""
+	req.Papel = strings.TrimSpace(req.Papel)
+
+	// Validar papel se informado
+	if req.Papel != "" && req.Papel != "OPERADOR" && req.Papel != "PAINEL" {
+		http.Error(w, "papel must be OPERADOR or PAINEL", http.StatusBadRequest)
+		return
+	}
+
+	// LojaID é obrigatório quando papel é OPERADOR ou PAINEL
+	if (req.Papel == "OPERADOR" || req.Papel == "PAINEL") && req.LojaID == nil {
+		http.Error(w, "loja_id is required when changing to OPERADOR/PAINEL role", http.StatusBadRequest)
+		return
+	}
+
+	hasProfile := req.Nome != "" || req.Email != "" || req.Papel != "" || req.LojaID != nil
 	if (hasProfile && (req.Nome == "" || req.Email == "" || len(req.Nome) > 255 || len(req.Email) > 255)) ||
 		(req.Senha != "" && (len([]byte(req.Senha)) < 12 || len([]byte(req.Senha)) > 72)) ||
-		(!hasProfile && req.Senha == "" && req.Ativo == nil) {
-		http.Error(w, "Provide name/email, password, or active status", http.StatusBadRequest)
+		(!hasProfile && req.Senha == "" && req.Ativo == nil && req.Papel == "" && req.LojaID == nil) {
+		http.Error(w, "Provide at least one field to update", http.StatusBadRequest)
 		return
 	}
 	if hasProfile {
@@ -390,8 +408,20 @@ func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	qtx := queries.WithTx(tx)
+	// Determinar nova loja_id
+	novaLojaID := usuario.LojaID
+	if req.LojaID != nil {
+		// Validar escopo da loja
+		_, err := h.authSvc.AuthorizeLojaRead(r.Context(), claims.UsuarioID, *req.LojaID, "usuario.gerenciar")
+		if err != nil {
+			writeUsuarioManagementAuthorizationError(w, err)
+			return
+		}
+		novaLojaID = pgtype.UUID{Bytes: *req.LojaID, Valid: true}
+	}
+
 	updated, err := qtx.UpdateUsuario(r.Context(), querier.UpdateUsuarioParams{
-		ID: usuario.ID, EmpresaID: usuario.EmpresaID, LojaID: usuario.LojaID,
+		ID: usuario.ID, EmpresaID: usuario.EmpresaID, LojaID: novaLojaID,
 		Nome: req.Nome, Email: req.Email, Ativo: ativo,
 	})
 	if err != nil {
@@ -413,6 +443,36 @@ func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Trocar papel se solicitado
+	if req.Papel != "" {
+		papel, err := qtx.GetPapelByNome(r.Context(), querier.GetPapelByNomeParams{
+			EmpresaID: claims.EmpresaID, Nome: req.Papel,
+		})
+		if err != nil {
+			log.Error().Err(err).Msg("Fixed role not found")
+			http.Error(w, "Role not found", http.StatusBadRequest)
+			return
+		}
+
+		// Remover papéis antigos OPERADOR/PAINEL deste usuário
+		_ = qtx.RemovePapelByNomeFromUsuario(r.Context(), querier.RemovePapelByNomeFromUsuarioParams{
+			UsuarioID: usuario.ID, EmpresaID: claims.EmpresaID, Nome: "OPERADOR",
+		})
+		_ = qtx.RemovePapelByNomeFromUsuario(r.Context(), querier.RemovePapelByNomeFromUsuarioParams{
+			UsuarioID: usuario.ID, EmpresaID: claims.EmpresaID, Nome: "PAINEL",
+		})
+
+		// Adicionar novo papel com escopo
+		storeUUID := pgtype.UUID{Bytes: *req.LojaID, Valid: true}
+		if err := qtx.AddPapelScopedToUsuario(r.Context(), querier.AddPapelScopedToUsuarioParams{
+			UsuarioID: updated.ID, PapelID: papel.ID, LojaID: storeUUID,
+		}); err != nil {
+			log.Error().Err(err).Msg("Failed to assign new role")
+			http.Error(w, "Failed to update usuario", http.StatusInternalServerError)
+			return
+		}
+	}
+
 	if err := tx.Commit(r.Context()); err != nil {
 		log.Error().Err(err).Msg("Failed to commit usuario update")
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
@@ -474,7 +534,7 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req CreateUsuarioRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		log.Debug().Err(err).Msg("Invalid create usuario request")
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
@@ -484,6 +544,22 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 	req.Email = strings.TrimSpace(req.Email)
 	if req.Nome == "" || req.Email == "" || req.Senha == "" {
 		http.Error(w, "Nome, email and senha are required", http.StatusBadRequest)
+		return
+	}
+
+	// Validar papel: se não informado, usa PAINEL como padrão
+	papelNome := strings.TrimSpace(req.Papel)
+	if papelNome == "" {
+		papelNome = "PAINEL"
+	}
+	if papelNome != "OPERADOR" && papelNome != "PAINEL" {
+		http.Error(w, "papel must be OPERADOR or PAINEL", http.StatusBadRequest)
+		return
+	}
+
+	// LojaID é obrigatório quando o papel é OPERADOR ou PAINEL
+	if (papelNome == "OPERADOR" || papelNome == "PAINEL") && req.LojaID == nil {
+		http.Error(w, "loja_id is required for OPERADOR/PAINEL roles", http.StatusBadRequest)
 		return
 	}
 	if len(req.Nome) > 255 || len(req.Email) > 255 || len(req.Senha) < 12 || len(req.Senha) > 72 {
@@ -523,7 +599,24 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	usuario, err := h.querier.CreateUsuario(r.Context(), querier.CreateUsuarioParams{
+	queries, ok := h.querier.(*querier.Queries)
+	if !ok || h.db == nil {
+		http.Error(w, "User provisioning is unavailable", http.StatusInternalServerError)
+		return
+	}
+
+	tx, err := h.db.Begin(r.Context())
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to begin transaction")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	qtx := queries.WithTx(tx)
+
+	// Criar usuário
+	usuario, err := qtx.CreateUsuario(r.Context(), querier.CreateUsuarioParams{
 		EmpresaID: claims.EmpresaID,
 		LojaID:    lojaID,
 		Nome:      req.Nome,
@@ -538,6 +631,31 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Error().Err(err).Msg("Failed to create usuario")
 		http.Error(w, "Failed to create usuario", http.StatusInternalServerError)
+		return
+	}
+
+	// Buscar o papel fixo e atribuir ao usuário
+	papel, err := qtx.GetPapelByNome(r.Context(), querier.GetPapelByNomeParams{
+		EmpresaID: claims.EmpresaID, Nome: papelNome,
+	})
+	if err != nil {
+		log.Error().Err(err).Msg("Fixed role not found")
+		http.Error(w, "Failed to create usuario", http.StatusInternalServerError)
+		return
+	}
+
+	storeUUID := pgtype.UUID{Bytes: *req.LojaID, Valid: true}
+	if err := qtx.AddPapelScopedToUsuario(r.Context(), querier.AddPapelScopedToUsuarioParams{
+		UsuarioID: usuario.ID, PapelID: papel.ID, LojaID: storeUUID,
+	}); err != nil {
+		log.Error().Err(err).Msg("Failed to assign role to usuario")
+		http.Error(w, "Failed to create usuario", http.StatusInternalServerError)
+		return
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		log.Error().Err(err).Msg("Failed to commit usuario creation")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -581,21 +699,46 @@ func (h *Handler) ListUsuarios(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Filtra pelo escopo real de gestão de usuários do solicitante.
+	// Otimização 5.8: carregar permissões uma vez e filtrar em memória
+	papeisPermissoes, err := h.querier.GetUsuarioPapeisWithPermissoes(r.Context(), claims.UsuarioID)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to get user roles and permissions")
+		http.Error(w, "Failed to list usuarios", http.StatusInternalServerError)
+		return
+	}
+
+	// Filtra pelo escopo real de gestão de usuários usando permissões pré-carregadas
 	response := make([]UsuarioResponse, 0, len(usuarios))
 	for _, u := range usuarios {
-		if err := h.authorizeUsuarioManagement(r, claims.UsuarioID, u); err != nil {
-			if errors.Is(err, auth.ErrLojaForaEscopo) || errors.Is(err, auth.ErrLojaNaoEncontrada) ||
-				errors.Is(err, auth.ErrSemPermissaoPraca) || errors.Is(err, auth.ErrSemPermissaoLoja) {
-				continue
-			}
-			log.Error().Err(err).Str("usuario_id", u.ID.String()).Msg("Failed to authorize user listing")
-			http.Error(w, "Failed to list usuarios", http.StatusInternalServerError)
-			return
+		if !h.hasUsuarioManagementScope(papeisPermissoes, claims.UsuarioID, u) {
+			continue
 		}
 		response = append(response, toUsuarioResponse(u))
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
+}
+
+// hasUsuarioManagementScope verifica se o gerenciador tem escopo para gerenciar um usuário,
+// usando papeisPermissoes já carregados (evita query adicional).
+func (h *Handler) hasUsuarioManagementScope(papeisPermissoes []querier.GetUsuarioPapeisWithPermissoesRow, managerID uuid.UUID, target querier.Usuario) bool {
+	if target.LojaID.Valid {
+		var targetLojaID uuid.UUID
+		copy(targetLojaID[:], target.LojaID.Bytes[:])
+		return h.authSvc.HasLojaManagementScope(papeisPermissoes, managerID, targetLojaID)
+	}
+	// Usuário global: verificar permissão usuario.gerenciar global
+	for _, pp := range papeisPermissoes {
+		if pp.PapelID == uuid.Nil {
+			continue
+		}
+		if pp.PapelNome == "ADMIN" && !pp.LojaID.Valid && pp.PermissaoChave == "usuario.gerenciar" {
+			return true
+		}
+		if pp.PermissaoChave == "usuario.gerenciar" && !pp.LojaID.Valid {
+			return true
+		}
+	}
+	return false
 }

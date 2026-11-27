@@ -45,6 +45,7 @@ type TicketResponse struct {
 	NumeroSenha    string                `json:"numero_senha"`
 	DataReferencia string                `json:"data_referencia"`
 	Status         string                `json:"status"`
+	Sequencia      int32                 `json:"sequencia"`
 	Pracas         []TicketPracaResponse `json:"pracas"`
 	CriadoEm       string                `json:"criado_em"`
 	AtualizadoEm   string                `json:"atualizado_em"`
@@ -156,7 +157,7 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req CreateTicketRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		log.Debug().Err(err).Msg("Invalid create ticket request")
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
@@ -227,7 +228,9 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		}
 
 		qtx := queries.WithTx(tx)
-		maxSeqResult, err := qtx.GetNextSenhaNumber(r.Context(), querier.GetNextSenhaNumberParams{
+
+		// Get next sequence number using typed query
+		maxSeq, err := qtx.GetNextSenhaNumberTyped(r.Context(), querier.GetNextSenhaNumberTypedParams{
 			LojaID:         lojaID,
 			DataReferencia: today,
 		})
@@ -236,25 +239,27 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Failed to generate senha", http.StatusInternalServerError)
 			return
 		}
-		senha, err := generateSenha(senhaFromResult(maxSeqResult))
+
+		// Generate senha from sequence number
+		senha, err := generateSenha(int(maxSeq))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 
-		// Create ticket within transaction
-		var ticketID uuid.UUID
-		err = tx.QueryRow(r.Context(),
-			`INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
-			 VALUES ($1, $2, $3, 'ABERTO')
-			 RETURNING id`,
-			lojaID, senha, today,
-		).Scan(&ticketID)
+		// Create ticket using sqlc query with sequencia
+		ticket, err := qtx.CreateTicket(r.Context(), querier.CreateTicketParams{
+			LojaID:         lojaID,
+			NumeroSenha:    senha,
+			DataReferencia: today,
+			Sequencia:      maxSeq + 1,
+		})
 		if err != nil {
 			log.Error().Err(err).Msg("Failed to create ticket")
 			http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
 			return
 		}
+		ticketID := ticket.ID
 
 		// Create ticket_pracas for each praca within transaction
 		for _, pracaID := range req.PracaIDs {
@@ -874,8 +879,9 @@ func (h *Handler) GetTicketHistoryByPraca(w http.ResponseWriter, r *http.Request
 	json.NewEncoder(w).Encode(response)
 }
 
-func (h *Handler) writeTicketResponseFromRow(w http.ResponseWriter, r *http.Request, row querier.Ticket) {
-	ticketID := row.ID
+func (h *Handler) writeTicketResponseFromRow(w http.ResponseWriter, r *http.Request, row interface{}) {
+	data := toTicketResponseData(row)
+	ticketID := data.ID
 	// Build pracas response
 	pracas := []TicketPracaResponse{}
 	ticketPracas, err := h.querier.ListTicketPracasByTicket(r.Context(), ticketID)
@@ -909,15 +915,16 @@ func (h *Handler) writeTicketResponseFromRow(w http.ResponseWriter, r *http.Requ
 	}
 
 	response := TicketResponse{
-		ID:             row.ID,
-		LojaID:         row.LojaID,
-		NumeroSenha:    row.NumeroSenha,
-		DataReferencia: row.DataReferencia.Time.Format("2006-01-02"),
-		Status:         row.Status,
+		ID:             data.ID,
+		LojaID:         data.LojaID,
+		NumeroSenha:    data.NumeroSenha,
+		DataReferencia: data.DataReferencia.Time.Format("2006-01-02"),
+		Status:         data.Status,
+		Sequencia:      data.Sequencia,
 		Pracas:         pracas,
-		CriadoEm:       row.CriadoEm.Format("2006-01-02T15:04:05Z07:00"),
-		AtualizadoEm:   row.AtualizadoEm.Format("2006-01-02T15:04:05Z07:00"),
-		FinalizadoEm:   formatTimePtr(row.FinalizadoEm),
+		CriadoEm:       data.CriadoEm.Format("2006-01-02T15:04:05Z07:00"),
+		AtualizadoEm:   data.AtualizadoEm.Format("2006-01-02T15:04:05Z07:00"),
+		FinalizadoEm:   formatTimePtr(data.FinalizadoEm),
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -978,14 +985,14 @@ func (h *Handler) TicketPronto(w http.ResponseWriter, r *http.Request) {
 	var tp querier.TicketPraca
 	var pracaNome string
 
-	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.Ticket) (querier.Ticket, error) {
+	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.GetTicketForUpdateRow) (querier.GetTicketForUpdateRow, error) {
 		if err := requireTicketAberto(locked); err != nil {
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		praca, err := h.validatePracaInTicketLoja(ctx, qtx, locked, pracaID)
 		if err != nil {
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		updated, err := qtx.UpdateTicketPracaPronto(ctx, querier.UpdateTicketPracaProntoParams{
@@ -994,9 +1001,9 @@ func (h *Handler) TicketPronto(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return querier.Ticket{}, newStateConflict("Ticket-praca not found or not in PENDENTE status")
+				return querier.GetTicketForUpdateRow{}, newStateConflict("Ticket-praca not found or not in PENDENTE status")
 			}
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		tp = updated
@@ -1079,14 +1086,14 @@ func (h *Handler) TicketRechamar(w http.ResponseWriter, r *http.Request) {
 	var tp querier.TicketPraca
 	var pracaNome string
 
-	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.Ticket) (querier.Ticket, error) {
+	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.GetTicketForUpdateRow) (querier.GetTicketForUpdateRow, error) {
 		if err := requireTicketAberto(locked); err != nil {
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		praca, err := h.validatePracaInTicketLoja(ctx, qtx, locked, pracaID)
 		if err != nil {
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		updated, err := qtx.UpdateTicketPracaRechamar(ctx, querier.UpdateTicketPracaRechamarParams{
@@ -1095,9 +1102,9 @@ func (h *Handler) TicketRechamar(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return querier.Ticket{}, newStateConflict("Ticket-praca not found or not in CHAMADO status")
+				return querier.GetTicketForUpdateRow{}, newStateConflict("Ticket-praca not found or not in CHAMADO status")
 			}
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		tp = updated
@@ -1181,14 +1188,14 @@ func (h *Handler) TicketRetirar(w http.ResponseWriter, r *http.Request) {
 	var pracaNome string
 	var finalized bool
 
-	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.Ticket) (querier.Ticket, error) {
+	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.GetTicketForUpdateRow) (querier.GetTicketForUpdateRow, error) {
 		if err := requireTicketAberto(locked); err != nil {
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		praca, err := h.validatePracaInTicketLoja(ctx, qtx, locked, pracaID)
 		if err != nil {
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		updated, err := qtx.UpdateTicketPracaRetirar(ctx, querier.UpdateTicketPracaRetirarParams{
@@ -1197,23 +1204,23 @@ func (h *Handler) TicketRetirar(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return querier.Ticket{}, newStateConflict("Ticket-praca not found or not in CHAMADO status")
+				return querier.GetTicketForUpdateRow{}, newStateConflict("Ticket-praca not found or not in CHAMADO status")
 			}
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		// Retirada e eventual finalização na mesma transação.
 		allRetiradas, err := qtx.CheckAllPracasRetiradas(ctx, ticketID)
 		if err != nil {
-			return querier.Ticket{}, err
+			return querier.GetTicketForUpdateRow{}, err
 		}
 
 		if allRetiradas {
 			if _, err := qtx.FinalizeTicket(ctx, ticketID); err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
-					return querier.Ticket{}, newStateConflict("Ticket is not open")
+					return querier.GetTicketForUpdateRow{}, newStateConflict("Ticket is not open")
 				}
-				return querier.Ticket{}, err
+				return querier.GetTicketForUpdateRow{}, err
 			}
 			finalized = true
 		}
@@ -1319,25 +1326,25 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 
 	var cancelled bool
 
-	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.Ticket) (querier.Ticket, error) {
+	_, err = h.withTicketTx(r.Context(), ticketID, claims.EmpresaID, func(ctx context.Context, qtx ticketTxQuerier, locked querier.GetTicketForUpdateRow) (querier.GetTicketForUpdateRow, error) {
 		switch locked.Status {
 		case "ABERTO":
-			updated, err := qtx.CancelTicket(ctx, ticketID)
+			_, err := qtx.CancelTicket(ctx, ticketID)
 			if err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
-					return querier.Ticket{}, newStateConflict("Ticket is not open")
+					return querier.GetTicketForUpdateRow{}, newStateConflict("Ticket is not open")
 				}
-				return querier.Ticket{}, err
+				return querier.GetTicketForUpdateRow{}, err
 			}
 			cancelled = true
-			return updated, nil
+			return locked, nil
 
 		case "CANCELADO":
 			// Idempotente: sem escrita e sem evento.
 			return locked, nil
 
 		default:
-			return querier.Ticket{}, newStateConflict("Cannot cancel a finalized ticket")
+			return querier.GetTicketForUpdateRow{}, newStateConflict("Cannot cancel a finalized ticket")
 		}
 	})
 	if err != nil {
@@ -1364,22 +1371,141 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 	h.writeTicketResponse(w, r, ticketID)
 }
 
-func (h *Handler) toTicketResponse(t querier.Ticket, pracas []TicketPracaResponse) TicketResponse {
+// ticketResponseData holds the common fields needed for ticket response
+type ticketResponseData struct {
+	ID             uuid.UUID
+	LojaID         uuid.UUID
+	NumeroSenha    string
+	DataReferencia pgtype.Date
+	Status         string
+	Sequencia      int32
+	CriadoEm       time.Time
+	AtualizadoEm   time.Time
+	FinalizadoEm   pgtype.Timestamptz
+}
+
+// toTicketResponseData converts various ticket row types to ticketResponseData
+func toTicketResponseData(t interface{}) ticketResponseData {
+	switch v := t.(type) {
+	case querier.Ticket:
+		return ticketResponseData{
+			ID:             v.ID,
+			LojaID:         v.LojaID,
+			NumeroSenha:    v.NumeroSenha,
+			DataReferencia: v.DataReferencia,
+			Status:         v.Status,
+			Sequencia:      v.Sequencia,
+			CriadoEm:       v.CriadoEm,
+			AtualizadoEm:   v.AtualizadoEm,
+			FinalizadoEm:   v.FinalizadoEm,
+		}
+	case querier.GetTicketRow:
+		return ticketResponseData{
+			ID:             v.ID,
+			LojaID:         v.LojaID,
+			NumeroSenha:    v.NumeroSenha,
+			DataReferencia: v.DataReferencia,
+			Status:         v.Status,
+			Sequencia:      v.Sequencia,
+			CriadoEm:       v.CriadoEm,
+			AtualizadoEm:   v.AtualizadoEm,
+			FinalizadoEm:   v.FinalizadoEm,
+		}
+	case querier.ListTicketsByLojaRow:
+		return ticketResponseData{
+			ID:             v.ID,
+			LojaID:         v.LojaID,
+			NumeroSenha:    v.NumeroSenha,
+			DataReferencia: v.DataReferencia,
+			Status:         v.Status,
+			Sequencia:      v.Sequencia,
+			CriadoEm:       v.CriadoEm,
+			AtualizadoEm:   v.AtualizadoEm,
+			FinalizadoEm:   v.FinalizadoEm,
+		}
+	case querier.GetTicketForUpdateRow:
+		return ticketResponseData{
+			ID:             v.ID,
+			LojaID:         v.LojaID,
+			NumeroSenha:    v.NumeroSenha,
+			DataReferencia: v.DataReferencia,
+			Status:         v.Status,
+			Sequencia:      v.Sequencia,
+			CriadoEm:       v.CriadoEm,
+			AtualizadoEm:   v.AtualizadoEm,
+			FinalizadoEm:   v.FinalizadoEm,
+		}
+	case querier.CreateTicketRow:
+		return ticketResponseData{
+			ID:             v.ID,
+			LojaID:         v.LojaID,
+			NumeroSenha:    v.NumeroSenha,
+			DataReferencia: v.DataReferencia,
+			Status:         v.Status,
+			Sequencia:      v.Sequencia,
+			CriadoEm:       v.CriadoEm,
+			AtualizadoEm:   v.AtualizadoEm,
+			FinalizadoEm:   v.FinalizadoEm,
+		}
+	case querier.CancelTicketRow:
+		return ticketResponseData{
+			ID:             v.ID,
+			LojaID:         v.LojaID,
+			NumeroSenha:    v.NumeroSenha,
+			DataReferencia: v.DataReferencia,
+			Status:         v.Status,
+			Sequencia:      0, // CancelTicketRow doesn't have Sequencia
+			CriadoEm:       v.CriadoEm,
+			AtualizadoEm:   v.AtualizadoEm,
+			FinalizadoEm:   v.FinalizadoEm,
+		}
+	case querier.FinalizeTicketRow:
+		return ticketResponseData{
+			ID:             v.ID,
+			LojaID:         v.LojaID,
+			NumeroSenha:    v.NumeroSenha,
+			DataReferencia: v.DataReferencia,
+			Status:         v.Status,
+			Sequencia:      0, // FinalizeTicketRow doesn't have Sequencia
+			CriadoEm:       v.CriadoEm,
+			AtualizadoEm:   v.AtualizadoEm,
+			FinalizadoEm:   v.FinalizadoEm,
+		}
+	case querier.GetTicketWithPracasRow:
+		return ticketResponseData{
+			ID:             v.ID,
+			LojaID:         v.LojaID,
+			NumeroSenha:    v.NumeroSenha,
+			DataReferencia: v.DataReferencia,
+			Status:         v.Status,
+			Sequencia:      v.Sequencia,
+			CriadoEm:       v.CriadoEm,
+			AtualizadoEm:   v.AtualizadoEm,
+			FinalizadoEm:   v.FinalizadoEm,
+		}
+	default:
+		return ticketResponseData{}
+	}
+}
+
+func (h *Handler) toTicketResponse(t interface{}, pracas []TicketPracaResponse) TicketResponse {
+	data := toTicketResponseData(t)
 	var finalizadoEm *string
-	if t.FinalizadoEm.Valid {
-		s := t.FinalizadoEm.Time.Format("2006-01-02T15:04:05Z07:00")
+	if data.FinalizadoEm.Valid {
+		s := data.FinalizadoEm.Time.Format("2006-01-02T15:04:05Z07:00")
 		finalizadoEm = &s
 	}
 
 	return TicketResponse{
-		ID:             t.ID,
-		LojaID:         t.LojaID,
-		NumeroSenha:    t.NumeroSenha,
-		DataReferencia: t.DataReferencia.Time.Format("2006-01-02"),
-		Status:         t.Status,
+		ID:             data.ID,
+		LojaID:         data.LojaID,
+		NumeroSenha:    data.NumeroSenha,
+		DataReferencia: data.DataReferencia.Time.Format("2006-01-02"),
+		Status:         data.Status,
+		Sequencia:      data.Sequencia,
 		Pracas:         pracas,
-		CriadoEm:       t.CriadoEm.Format("2006-01-02T15:04:05Z07:00"),
-		AtualizadoEm:   t.AtualizadoEm.Format("2006-01-02T15:04:05Z07:00"),
+		CriadoEm:       data.CriadoEm.Format("2006-01-02T15:04:05Z07:00"),
+		AtualizadoEm:   data.AtualizadoEm.Format("2006-01-02T15:04:05Z07:00"),
 		FinalizadoEm:   finalizadoEm,
 	}
 }

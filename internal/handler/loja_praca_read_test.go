@@ -160,8 +160,8 @@ func TestLojaAndPracaListReadAuthorization(t *testing.T) {
 					}
 				}
 
-				manager := auth.NewJWTManager("read-route-test-secret", time.Hour)
-				token, err := manager.Generate(usuarioID, empresaID, nil, nil, tc.claimsPerms)
+				manager := auth.NewJWTManager("read-route-test-secret", 15*time.Minute, 7*24*time.Hour)
+				token, err := manager.GenerateAccessToken(usuarioID, empresaID, nil, nil, tc.claimsPerms)
 				require.NoError(t, err)
 				h := NewHandler(mock, manager, nil)
 				router := chi.NewRouter()
@@ -242,7 +242,7 @@ func TestLojaAndPracaListReadAuthorizationSessionAndInactive(t *testing.T) {
 					PapelID: uuid.New(), PermissaoChave: "praca.gerenciar",
 				}},
 			}
-			manager := auth.NewJWTManager("read-route-session-test-secret", time.Hour)
+			manager := auth.NewJWTManager("read-route-session-test-secret", 15*time.Minute, 7*24*time.Hour)
 			h := NewHandler(mock, manager, nil)
 			router := chi.NewRouter()
 			router.Group(func(r chi.Router) {
@@ -274,7 +274,7 @@ func TestLojaAndPracaListReadAuthorizationSessionAndInactive(t *testing.T) {
 			require.Equal(t, http.StatusUnauthorized, request("").Code)
 			require.Equal(t, http.StatusUnauthorized, request("not-a-jwt").Code)
 
-			token, err := manager.Generate(usuarioID, empresaID, nil, nil, []string{"praca.gerenciar"})
+			token, err := manager.GenerateAccessToken(usuarioID, empresaID, nil, nil, []string{"praca.gerenciar"})
 			require.NoError(t, err)
 			response := request(token)
 			require.Equal(t, http.StatusOK, response.Code)

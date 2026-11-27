@@ -19,7 +19,7 @@ import {
 } from "./types";
 
 const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:8080";
-const COOKIE_NAME = "auth_token";
+const COOKIE_NAME = "access_token";
 const HTTP_TIMEOUT_MS = 10_000;
 
 async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number): Promise<Response> {
@@ -276,6 +276,16 @@ export async function deleteLoja(lojaId: string): Promise<ApiReadResult<null>> {
   if (!token) return { ok: false, error: "unauthorized", message: "Sessão não encontrada" };
   const request = await fetchWithToken(`${BACKEND_URL}/api/v1/lojas/${encodeURIComponent(lojaId)}`, token, "DELETE");
   if (!request.ok) return request;
+  // 409 na exclusão de loja significa que ainda há praças ativas ou tickets
+  // abertos vinculados — não é conflito de código duplicado.
+  if (request.response.status === 409) {
+    return {
+      ok: false,
+      error: "conflict",
+      message: "Não é possível excluir a loja: existem praças ativas ou tickets abertos vinculados a ela.",
+      status: 409,
+    };
+  }
   const responseError = apiErrorForResponse(request.response, "loja");
   if (responseError) return responseError;
   return { ok: true, data: null };
@@ -335,6 +345,15 @@ export async function deletePraca(pracaId: string): Promise<ApiReadResult<null>>
 	if (!token) return { ok: false, error: "unauthorized", message: "Sessão não encontrada" };
 	const request = await fetchWithToken(`${BACKEND_URL}/api/v1/pracas/${encodeURIComponent(pracaId)}`, token, "DELETE");
 	if (!request.ok) return request;
+	// 409 na exclusão de praça significa que há tickets ativos vinculados.
+	if (request.response.status === 409) {
+		return {
+			ok: false,
+			error: "conflict",
+			message: "Não é possível excluir a praça: existem tickets ativos vinculados a ela.",
+			status: 409,
+		};
+	}
 	const responseError = apiErrorForResponse(request.response, "praça");
 	if (responseError) return responseError;
 	return { ok: true, data: null };

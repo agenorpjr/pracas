@@ -2,6 +2,8 @@
 
 > Documento de handoff para uma nova sessão de execução.
 > Leia inteiro antes de alterar código. O projeto **já está em produção**; todo trabalho deve ser feito e validado no **ambiente de desenvolvimento** (`docker-compose.dev.yml`).
+>
+> **Última atualização:** 2026-11-27 — Sprint A concluído; status consolidado na seção 2.8.
 
 ---
 
@@ -9,7 +11,7 @@
 
 - Produto: SaaS multi-tenant de chamada de senhas por praças de preparação em restaurantes.
 - Stack: Go 1.26 + Chi + pgx/v5 + sqlc + zerolog; Next.js 16 + React 19 + Tailwind 4; PostgreSQL 16; nginx; Docker Compose.
-- Estado: MVP funcional, com correções críticas já aplicadas nesta rodada.
+- Estado: MVP funcional em produção. Sprint A (segurança) concluído; Sprints B/C parcialmente concluídos; Sprint D não iniciado. Ver seção 2.8.
 - Objetivo desta continuidade: concluir as melhorias de segurança, consistência, observabilidade e dívida técnica listadas na seção 5, **sem quebrar o fluxo atual**.
 
 ---
@@ -98,8 +100,76 @@
   - `web/src/lib/api/public-panel.ts` - Usa `getAccessToken`
 - **Testes**: Todos os testes de auth atualizados para nova API do JWT manager
 
-#### 5.5 Limpeza de segredos no git ⏳ (pendente)
-#### 5.2 deploy.sh --migrate quebrado ⏳ (pendente)
+#### 5.5 Limpeza de segredos no git ✅
+- **Implementado**: `git ls-files` não lista mais `.env`, `cookies*.txt` nem `*.pem`; `.gitignore` cobre os padrões.
+- **Ação operacional pendente** (fora do código): rotacionar `JWT_SECRET` e senhas já expostas e avaliar `git filter-repo` no histórico.
+
+#### 5.2 deploy.sh --migrate quebrado ✅
+- **Implementado**: [`Dockerfile.migrate`](../Dockerfile.migrate) (imagem com goose) + serviço `migrate` em [`docker-compose.prod.yml`](../docker-compose.prod.yml) com `depends_on: postgres healthy`.
+- [`scripts/deploy.sh`](../scripts/deploy.sh) agora executa `docker compose run --rm migrate up`.
+
+### 2.8 Status consolidado do backlog (atualizado em 2026-11-27)
+
+Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não iniciado
+
+| Item | Status | Observação |
+|---|---|---|
+| 5.1 Login multi-tenant | ✅ | `empresa_codigo` opcional + campo condicional no login |
+| 5.2 deploy migrations | ✅ | `Dockerfile.migrate` + serviço `migrate` |
+| 5.3 Rate limit/lockout | ✅ | `internal/ratelimit` (IP + email, 429 + `Retry-After`) |
+| 5.4 Refresh/revogação | ✅ | access 15 min + refresh 7 dias, tabela `sessoes`, `/auth/refresh`, `/auth/logout` |
+| 5.5 Segredos no git | ✅ | nenhum segredo rastreado; rotação de chaves é ação operacional |
+| 5.6 Redis | ✅ | removido dos composes (decisão: não usar) |
+| 5.7 SSE multi-instância | ❌ | `EventHub` em memória |
+| 5.8 N+1 de autorização | ⚠️ | `ListLojas`/`ListUsuarios` ok; `ListMinhasPracasOperacionais` ainda é N+1 |
+| 5.9 Papéis fixos | ✅ | migration `000011` (trigger + backfill) |
+| 5.10 `CreateUsuario` sem papel | ✅ | papel validado, default `PAINEL` |
+| 5.11 `UpdateUsuarioAdmin` sem `loja_id` | ✅ | aceita e valida `loja_id` |
+| 5.12 `middleware.ts` → `proxy.ts` | ❌ | warning de deprecação ainda aparece |
+| 5.13 `CheckAllPracasRetiradas` | ✅ | `NOT EXISTS` |
+| 5.14 `PayloadLimit` | ✅ | middleware global removido; `MaxBytesReader` por handler |
+| 5.15 CORS credentials | ✅ | header também nas respostas reais |
+| 5.16 `AuthorizeLojaRead` e loja inativa | ⚠️ | decisão pendente; validação só em `AuthorizePainelRead`/`CanOperarPraca` |
+| 5.17 Observabilidade | ❌ | sem `/metrics` |
+| 5.18 Auditoria | ❌ | sem `audit_logs` |
+| 5.19 OpenAPI | ❌ | sem contrato publicado |
+| 5.20 Testes E2E | ❌ | sem Playwright |
+| 5.21 Load testing | ❌ | sem k6 |
+| 5.22 Coluna `sequencia` | ✅ | migration `000012` + `GetNextSenhaNumberTyped` |
+| 5.23 `ListTickets` total | ❌ | `COUNT(*)` sem índice parcial |
+| 5.24 SSE re-auth 15s | ❌ | heartbeat de 15s |
+| 5.25 Status `PRONTO` | ⚠️ | `CHECK` permite, transição não usada |
+| 5.26 Reabrir `FINALIZADO` | ⚠️ | implementado, regra não documentada |
+| 5.27 Fallback não transacional | ⚠️ | `errTxUnavailable` ainda existe |
+| 5.28 Validações de entrada | ⚠️ | CNPJ ok; faltam limites de loja e `start_date <= end_date` |
+| 5.29 nginx | ⚠️ | WebSocket/`X-Nextjs-Data` corrigidos; `Origin`/`X-Forwarded-Host` hardcoded |
+| 5.30 `compose.local` com `ENV=production` | ⚠️ | decisão pendente |
+| 5.31 `bin/api` rastreado | ✅ | não está no `git ls-files` |
+| 5.32 `admin.html`/`painel.html` | ❌ | rotas `/admin` e HTML embutido ativos |
+| 5.33 Watchtower | ❌ | ainda habilitado em produção |
+| 5.34 `Makefile` migrate | ⚠️ | targets usam `grep DATABASE_URL .env` |
+
+#### Próximos passos sugeridos (menor risco / maior ganho)
+1. **5.12** renomear `middleware.ts` → `proxy.ts` (remove o warning e alinha com Next 16).
+2. **5.28** completar validações de entrada (loja e intervalo do histórico).
+3. **5.29** remover `Origin`/`X-Forwarded-Host` hardcoded do nginx.
+4. **5.24** elevar o intervalo de re-auth do SSE para 60s.
+5. **5.23** índice parcial para a contagem de tickets.
+6. **5.32/5.33/5.34** limpeza de legado e operação.
+7. **5.17/5.18** métricas e auditoria (maior valor operacional no Sprint D).
+
+### 2.9 Correção de hidratação via nginx (não regredir)
+
+Sintoma: criar/editar/excluir lojas e praças "não fazia nada" quando o app era acessado por `https://localhost:8443`, embora funcionasse em `http://localhost:3000`.
+
+Causa: o `location /` do nginx não encaminhava `Upgrade`/`Connection`, então o handshake do WebSocket do HMR do Next.js falhava (`/_next/hmr` → 404) e o bundle cliente **nunca hidratava** a página — nenhum `onClick`/`onSubmit` era anexado. Além disso, `proxy_set_header X-Nextjs-Data 1` era injetado em toda navegação de documento.
+
+Correção aplicada:
+- [`nginx/nginx.conf`](../nginx/nginx.conf): `map $http_upgrade $connection_upgrade`.
+- [`nginx/conf.d/local.conf`](../nginx/conf.d/local.conf) e [`nginx/conf.d/chamada-pracas.conf`](../nginx/conf.d/chamada-pracas.conf): `proxy_http_version 1.1` + `Upgrade`/`Connection` + timeouts longos; remoção do `X-Nextjs-Data`.
+- [`nginx/conf.d/chamada-pracas.conf`](../nginx/conf.d/chamada-pracas.conf): headers de segurança (CSP etc.) repostos no `location` de assets estáticos, pois `add_header` em location aninhada substitui os herdados.
+
+Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebSocket e não injetar headers internos do Next em navegações de documento.
 
 ---
 
@@ -330,41 +400,43 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 
 ## 6. Ordem de execução sugerida
 
-### Sprint A — Fechar segurança
-1. 5.1 login multi-tenant
-2. 5.3 rate limit/lockout
-3. 5.4 refresh/revogação
-4. 5.5 limpeza de segredos
-5. 5.2 deploy migrations
+> Status detalhado de cada item na seção 2.8. Itens riscados já foram concluídos.
+
+### Sprint A — Fechar segurança (concluído)
+1. ~~5.1 login multi-tenant~~ ✅
+2. ~~5.3 rate limit/lockout~~ ✅
+3. ~~5.4 refresh/revogação~~ ✅
+4. ~~5.5 limpeza de segredos~~ ✅ (rotação de chaves é ação operacional)
+5. ~~5.2 deploy migrations~~ ✅
 
 ### Sprint B — Arquitetura
-6. 5.6 Redis (decisão)
-7. 5.7 SSE multi-instância
-8. 5.8 N+1
-9. 5.9 papéis fixos
-10. 5.10/5.11 usuários
+6. ~~5.6 Redis (decisão)~~ ✅ (removido)
+7. 5.7 SSE multi-instância ❌
+8. 5.8 N+1 ⚠️ (falta `ListMinhasPracasOperacionais`)
+9. ~~5.9 papéis fixos~~ ✅
+10. ~~5.10/5.11 usuários~~ ✅
 
 ### Sprint C — Robustez
-11. 5.12 proxy.ts
-12. 5.13 EXISTS
-13. 5.14 payload
-14. 5.15 CORS
-15. 5.16 loja inativa
-16. 5.22 sequência
-17. 5.23 total tickets
-18. 5.24 SSE re-auth
-19. 5.25/5.26 estados
-20. 5.27 fallback
-21. 5.28 validações
-22. 5.29 nginx
-23. 5.30/5.31/5.32/5.33/5.34 limpeza
+11. 5.12 proxy.ts ❌
+12. ~~5.13 EXISTS~~ ✅
+13. ~~5.14 payload~~ ✅
+14. ~~5.15 CORS~~ ✅
+15. 5.16 loja inativa ⚠️ (decisão)
+16. ~~5.22 sequência~~ ✅
+17. 5.23 total tickets ❌
+18. 5.24 SSE re-auth ❌
+19. 5.25/5.26 estados ⚠️ (decisão)
+20. 5.27 fallback ⚠️
+21. 5.28 validações ⚠️ (CNPJ ok; faltam loja e histórico)
+22. 5.29 nginx ⚠️ (WebSocket ok; `Origin`/`X-Forwarded-Host` pendentes)
+23. 5.30/5.31/5.32/5.33/5.34 limpeza ⚠️ (5.31 ok; demais pendentes)
 
-### Sprint D — Observabilidade e qualidade
-24. 5.17 métricas
-25. 5.18 auditoria
-26. 5.19 OpenAPI
-27. 5.20 E2E
-28. 5.21 load test
+### Sprint D — Observabilidade e qualidade (não iniciado)
+24. 5.17 métricas ❌
+25. 5.18 auditoria ❌
+26. 5.19 OpenAPI ❌
+27. 5.20 E2E ❌
+28. 5.21 load test ❌
 
 ---
 
@@ -401,15 +473,19 @@ curl -sk -b /tmp/cj.txt -o /dev/null -w "%{http_code}\n" https://localhost:8443/
 
 ---
 
-## 8. Decisões pendentes (produto)
+## 8. Decisões de produto
 
-1. Login: exigir código da empresa ou email globalmente único?
-2. Redis: usar para SSE/rate limit ou remover?
-3. `PRONTO`: remover do modelo ou implementar transição?
-4. Rechamar ticket `FINALIZADO` no mesmo dia: permitido?
-5. `CreateUsuario`: qual papel padrão?
-6. `docker-compose.local.yml`: espelhar produção ou ser dev?
-7. Watchtower: manter auto-update ou remover?
+### Resolvidas
+1. ~~Login: exigir código da empresa ou email globalmente único?~~ → **código da empresa opcional**, exigido apenas quando o email existe em mais de um tenant.
+2. ~~Redis: usar para SSE/rate limit ou remover?~~ → **removido**; rate limit é in-memory.
+3. ~~`CreateUsuario`: qual papel padrão?~~ → **`PAINEL`** quando não informado.
+
+### Em aberto
+4. `PRONTO`: remover do modelo ou implementar a transição `PENDENTE → PRONTO → CHAMADO`?
+5. Rechamar ticket `FINALIZADO` no mesmo dia: permitido? (hoje o código reabre o ticket)
+6. `docker-compose.local.yml`: espelhar produção (`ENV=production`) ou ser dev?
+7. Watchtower: manter auto-update, restringir a imagens específicas ou remover?
+8. `AuthorizeLojaRead`: validar `loja.Ativo` dentro do método ou manter a validação nos fluxos que exigem loja ativa?
 
 ---
 

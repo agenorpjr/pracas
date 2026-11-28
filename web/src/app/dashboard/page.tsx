@@ -5,6 +5,7 @@ import { getMeAction } from "@/lib/auth/server";
 import { LojasList } from "@/components/dashboard/LojasList";
 import { CreateLojaForm } from "@/components/dashboard/CreateLojaForm";
 import { AppLayout } from "@/components/layouts/AppLayout";
+import { PageHeader } from "@/components/ui/page-header";
 import type { LojaResponse, ListLojasParams } from "@/lib/api/types";
 
 const DEFAULT_LIMIT = 50;
@@ -29,31 +30,43 @@ async function getInitialData() {
   return { initialData, hasNextPage, error, initialParams };
 }
 
-export default async function DashboardPage() {
-  // Operadores não gerenciam lojas: o dashboard não lista nada para eles.
-  // Encaminha para a operação das praças vinculadas.
+interface DashboardPageProps {
+  searchParams: Promise<{ nova?: string | string[] }>;
+}
+
+export default async function DashboardPage({ searchParams }: DashboardPageProps) {
+  const { nova } = await searchParams;
+  const openCreate = nova === "1";
+  // O dashboard é a área de gestão. Quem não gerencia lojas/praças/usuários é
+  // encaminhado para a área que faz sentido: operação (ticket.operar) ou o
+  // painel público da própria loja (painel.visualizar).
   const me = await getMeAction();
-  if (me.ok && !me.data.permissoes.includes("loja.gerenciar") && me.data.permissoes.includes("ticket.operar")) {
-    redirect("/operacao");
+  if (me.ok) {
+    const permissoes = me.data.permissoes;
+    const canManage = ["loja.gerenciar", "usuario.gerenciar", "praca.gerenciar"].some((perm) =>
+      permissoes.includes(perm),
+    );
+    if (!canManage) {
+      if (permissoes.includes("ticket.operar")) redirect("/operacao");
+      if (permissoes.includes("painel.visualizar")) redirect("/painel");
+    }
   }
 
   const { initialData, hasNextPage, error, initialParams } = await getInitialData();
 
   return (
     <AppLayout>
-      <div className="bg-[var(--color-surface)] border-[var(--color-border)] rounded-[var(--radius)] shadow-soft p-6 lg:p-[32px]">
-        <div className="mb-6">
-          <h1 className="text-heading font-semibold text-2xl text-[var(--color-text-primary)] tracking-tight leading-snug">
-            Lojas
-          </h1>
-          <p className="text-ui text-sm text-[var(--color-text-secondary)] mt-1 leading-normal">
-            Gerencie suas lojas e praças de atendimento.
-          </p>
-        </div>
-
-        <Suspense fallback={<div className="mb-4">Carregando formulário...</div>}>
-          <CreateLojaForm />
-        </Suspense>
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Gestão"
+          title="Lojas"
+          description="Gerencie suas lojas e praças de atendimento."
+          actions={
+            <Suspense fallback={<div className="h-10 w-36 animate-pulse rounded-md bg-[var(--color-bg)]" />}>
+              <CreateLojaForm key={openCreate ? "nova" : "default"} initialOpen={openCreate} />
+            </Suspense>
+          }
+        />
         <LojasList
           key={`${initialData.length}-${initialData[0]?.id ?? "empty"}`}
           initialData={initialData}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isPublicPanelEvent, isPublicPanelSnapshot, type PublicPanelEvent, type PublicPanelSnapshot, type PublicTicket } from "@/lib/api/public-panel-types";
+import { formatTimeInOperationTimezone } from "@/lib/date";
 import { logout } from "@/lib/auth/actions";
 import { Maximize, Minimize, LogOut, Wifi, WifiOff, Clock } from "lucide-react";
 
@@ -191,19 +192,16 @@ export function PublicPanelClient({ lojaId, initialSnapshot }: PublicPanelClient
     >
       {/* Header */}
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-lg shadow-emerald-500/20">
-            <span className="text-2xl font-bold text-white">CP</span>
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-lg shadow-emerald-500/20">
+            <span className="text-xl font-bold text-white">CP</span>
           </div>
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-widest text-emerald-600/80">Chamada de Praças</p>
-            <h1 className="mt-0.5 text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl">{snapshot.loja.nome}</h1>
-          </div>
+          <h1 className="text-[clamp(1.5rem,2.4vw,2.5rem)] font-bold uppercase leading-none tracking-wide text-slate-900 [text-shadow:0_2px_8px_rgba(71,85,105,0.35)]">{snapshot.loja.nome}</h1>
         </div>
 
         <div className="flex items-center gap-3">
           <div
-            className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium ${
+            className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-[clamp(0.9rem,1.1vw,1.3rem)] font-medium ${
               connected
                 ? "bg-emerald-100 text-emerald-700"
                 : connectionError
@@ -212,15 +210,15 @@ export function PublicPanelClient({ lojaId, initialSnapshot }: PublicPanelClient
             }`}
             aria-live="polite"
           >
-            {connected ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}
+            {connected ? <Wifi className="h-5 w-5" /> : <WifiOff className="h-5 w-5" />}
             <span className="hidden sm:inline">
               {connected ? "Ao vivo" : connectionError ? "Reconectando…" : "Conectando…"}
             </span>
           </div>
 
           <div className="flex items-center gap-2 rounded-lg bg-slate-100 px-4 py-2">
-            <Clock className="h-5 w-5 text-slate-400" />
-            <time className="font-mono text-xl tabular-nums text-slate-700 sm:text-2xl">{clock}</time>
+            <Clock className="h-6 w-6 text-slate-400" />
+            <time className="font-mono text-[clamp(1.25rem,1.8vw,2.25rem)] tabular-nums text-slate-700">{clock}</time>
           </div>
 
           <button
@@ -247,13 +245,13 @@ export function PublicPanelClient({ lojaId, initialSnapshot }: PublicPanelClient
       {/* Content */}
       {snapshot.pracas.length === 0 ? (
         <div className="flex min-h-[60vh] flex-col items-center justify-center text-center">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-slate-100">
-            <span className="text-2xl">📋</span>
+          <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-slate-100">
+            <span className="text-3xl">📋</span>
           </div>
-          <p className="text-xl text-slate-400">Nenhuma praça ativa nesta loja.</p>
+          <p className="text-[clamp(1.5rem,2.5vw,2.5rem)] text-slate-400">Nenhuma praça ativa nesta loja.</p>
         </div>
       ) : (
-        <section className="grid grid-cols-[repeat(auto-fit,minmax(400px,1fr))] gap-5 lg:gap-6" aria-label="Praças">
+        <section className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] gap-5 lg:gap-6" aria-label="Praças">
           {sortedPracas.map((praca) => (
             <article
               key={praca.id}
@@ -261,15 +259,15 @@ export function PublicPanelClient({ lojaId, initialSnapshot }: PublicPanelClient
             >
               {/* Praça header - colored bar, white text, NO buttons */}
               <div
-                className="px-5 py-4"
+                className="px-5 py-3.5"
                 style={{ backgroundColor: praca.cor || "#4a90d9" }}
               >
                 <div className="flex items-center gap-3">
                   <div className="h-3 w-3 rounded-full bg-white/80" />
-                  <h2 className="text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl">
+                  <h2 className="text-[clamp(1.25rem,2vw,2.25rem)] font-extrabold uppercase leading-none tracking-wide text-white [text-shadow:0_2px_10px_rgba(71,85,105,0.75)]">
                     {praca.nome}
                   </h2>
-                  <span className="ml-auto rounded-full bg-white/20 px-3 py-0.5 text-lg font-medium text-white">
+                  <span className="ml-auto rounded-full bg-white/20 px-3 py-0.5 text-[clamp(1rem,1.3vw,1.5rem)] font-semibold text-white">
                     {praca.tickets.length}
                   </span>
                 </div>
@@ -277,39 +275,57 @@ export function PublicPanelClient({ lojaId, initialSnapshot }: PublicPanelClient
 
               {/* Tickets - white body */}
               {praca.tickets.length === 0 ? (
-                <div className="flex min-h-[200px] items-center justify-center p-6">
-                  <p className="text-lg text-slate-400">Nenhum ticket chamado</p>
+                <div className="flex min-h-[180px] items-center justify-center p-6">
+                  <p className="text-[clamp(1rem,1.3vw,1.5rem)] text-slate-400">Nenhum ticket chamado</p>
                 </div>
               ) : (
-                <ol className="space-y-3 p-4" aria-live="polite">
+                // Duas colunas por praça: preenche a esquerda de cima para
+                // baixo e só então começa a direita (grid-auto-flow: column).
+                <ol
+                  className="grid gap-3 p-4"
+                  aria-live="polite"
+                  style={{
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gridTemplateRows: `repeat(${Math.ceil(praca.tickets.length / 2)}, minmax(0, auto))`,
+                    gridAutoFlow: "column",
+                  }}
+                >
                   {praca.tickets.map((ticket, idx) => (
                     <li
                       key={ticket.ticket_praca_id}
-                      className="group/ticket relative overflow-hidden rounded-xl border border-slate-100 bg-slate-50/50 p-5 transition-all hover:bg-slate-50"
+                      className="group/ticket relative overflow-hidden rounded-xl border border-slate-100 bg-slate-50/50 p-3 transition-all hover:bg-slate-50"
                       style={{
                         borderLeftColor: praca.cor || "#4a90d9",
                         borderLeftWidth: "5px",
                         animationDelay: `${idx * 50}ms`,
                       }}
                     >
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="font-mono text-6xl font-bold tracking-wider text-slate-900 sm:text-7xl lg:text-8xl">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`font-mono font-bold leading-none tracking-wider text-slate-900 ${
+                            praca.tickets.length > 8
+                              ? "text-[clamp(1.25rem,2vw,2rem)]"
+                              : praca.tickets.length > 4
+                                ? "text-[clamp(1.5rem,2.4vw,2.5rem)]"
+                                : "text-[clamp(1.75rem,3vw,3.25rem)]"
+                          }`}
+                        >
                           {ticket.numero_senha}
                         </span>
-                        <span className="flex items-center gap-2 rounded-full bg-emerald-100 px-4 py-2 text-base font-bold text-emerald-700">
-                          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
+                        <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[clamp(0.7rem,0.9vw,1rem)] font-bold text-emerald-700">
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
                           CHAMADO
                         </span>
                       </div>
-                      <div className="mt-4 flex items-center gap-5 text-base text-slate-500">
-                        <span className="flex items-center gap-2">
-                          <Clock className="h-5 w-5" />
-                          {ticket.chamado_em ? new Date(ticket.chamado_em).toLocaleTimeString("pt-BR") : ""}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[clamp(0.7rem,0.85vw,0.95rem)] text-slate-500">
+                        <span className="flex items-center gap-1.5">
+                          <Clock className="h-4 w-4" />
+                          {formatTimeInOperationTimezone(ticket.chamado_em)}
                         </span>
                         {ticket.rechamado_em && (
-                          <span className="flex items-center gap-2 font-medium text-amber-600">
+                          <span className="flex items-center gap-1.5 font-medium text-amber-600">
                             <span className="h-2 w-2 rounded-full bg-amber-500" />
-                            Rechamado {new Date(ticket.rechamado_em).toLocaleTimeString("pt-BR")}
+                            Rechamado {formatTimeInOperationTimezone(ticket.rechamado_em)}
                           </span>
                         )}
                       </div>
@@ -323,7 +339,7 @@ export function PublicPanelClient({ lojaId, initialSnapshot }: PublicPanelClient
       )}
 
       {/* Footer */}
-      <footer className="mt-8 flex items-center justify-center gap-2 text-sm text-slate-400">
+      <footer className="mt-8 flex items-center justify-center gap-2 text-[clamp(0.9rem,1.1vw,1.25rem)] text-slate-400">
         <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
         Chamada de Praças · Atualização em tempo real
         <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />

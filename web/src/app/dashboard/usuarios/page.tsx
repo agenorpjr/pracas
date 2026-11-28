@@ -1,7 +1,11 @@
 import { redirect } from "next/navigation";
+import { Monitor, UserCheck, Users, Wrench } from "lucide-react";
 import { OperadoresAdmin } from "@/components/dashboard/OperadoresAdmin";
 import { PainelViewerAdmin } from "@/components/dashboard/PainelViewerAdmin";
 import { AppLayout } from "@/components/layouts/AppLayout";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { ErrorAlert } from "@/components/ui/feedback";
 import { listLojasGerenciaveisAction, listUsuariosAction } from "@/lib/api/usuarios-actions";
 import { getMeAction } from "@/lib/auth/server";
 import type { ApiReadError } from "@/lib/api/types";
@@ -16,19 +20,30 @@ export default async function UsuariosPage() {
   if ((!usersResult.ok && usersResult.error === "unauthorized") || (!storesResult.ok && storesResult.error === "unauthorized")) redirect("/");
   const error: ApiReadError | undefined = !usersResult.ok ? usersResult : !storesResult.ok ? storesResult : undefined;
 
+  const usuarios = usersResult.ok ? usersResult.data : [];
+  const ativos = usuarios.filter((usuario) => usuario.ativo).length;
+  const operadores = usuarios.filter((usuario) => usuario.papeis?.includes("OPERADOR")).length;
+  const paineis = usuarios.filter((usuario) => usuario.papeis?.includes("PAINEL")).length;
+
   return <AppLayout>
-    <div className="bg-[var(--color-surface)] border-[var(--color-border)] rounded-[var(--radius)] shadow-soft p-6 lg:p-[32px]">
-      <header className="mb-6">
-        <h1 className="text-heading font-semibold text-2xl text-[var(--color-text-primary)] tracking-tight leading-snug">
-          Usuários e operação
-        </h1>
-        <p className="text-ui text-sm text-[var(--color-text-secondary)] mt-1">
-          Cadastre operadores com acesso restrito às praças selecionadas.
-        </p>
-      </header>
-      {error && <p role="alert" className="mb-5 rounded-md border border-[var(--color-error)] bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-error-text)]">{error.message}</p>}
-      <OperadoresAdmin lojas={storesResult.ok ? storesResult.data : []} usuarios={usersResult.ok ? usersResult.data : []} usuarioAtualId={me.data.id} />
-      <div className="mt-6"><PainelViewerAdmin lojas={storesResult.ok ? storesResult.data : []} /></div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Equipe"
+        title="Usuários"
+        description="Cadastre operadores com acesso restrito às praças selecionadas e acessos somente de visualização do painel."
+      />
+
+      <StatGrid className="lg:grid-cols-4">
+        <StatCard label="Usuários" value={usuarios.length} icon={Users} />
+        <StatCard label="Ativos" value={ativos} icon={UserCheck} tone="success" />
+        <StatCard label="Operadores" value={operadores} icon={Wrench} tone="info" />
+        <StatCard label="Painéis" value={paineis} icon={Monitor} tone="muted" />
+      </StatGrid>
+
+      {error && <ErrorAlert>{error.message}</ErrorAlert>}
+
+      <OperadoresAdmin lojas={storesResult.ok ? storesResult.data : []} usuarios={usuarios} usuarioAtualId={me.data.id} />
+      <PainelViewerAdmin lojas={storesResult.ok ? storesResult.data : []} />
     </div>
   </AppLayout>;
 }

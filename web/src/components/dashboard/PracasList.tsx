@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { AlertCircle, ChevronLeft, ChevronRight, Loader2, RefreshCw, MapPin, Edit2, Trash2, X, Eye, EyeOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, RefreshCw, MapPin, Edit2, Trash2, Power, PowerOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -9,10 +9,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SkeletonTable, SkeletonCards } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { ErrorAlert } from "@/components/ui/feedback";
+import { Modal } from "@/components/ui/modal";
 import { listPracasAction, deletePracaAction, updatePracaAction } from "@/lib/api/lojas-actions";
 import type { ApiReadError, ListPracasParams, PracaResponse } from "@/lib/api/types";
 
 const DEFAULT_LIMIT = 50;
+
+const inputClass =
+  "h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-text-primary)]";
 
 interface PracasListProps {
   lojaId: string;
@@ -179,14 +185,21 @@ export function PracasList({ lojaId, initialData, initialParams, initialError }:
 
   const filteredPracas = showInactive ? pracas : pracas.filter((p) => p.ativa);
   const hasPracasToShow = filteredPracas.length > 0;
+  const ativas = pracas.filter((praca) => praca.ativa).length;
 
   return (
-    <Card className="w-full bg-[var(--color-surface)] border-[var(--color-border)] rounded-[var(--radius)] shadow-soft">
-      <CardHeader className="p-6 pb-4 flex flex-wrap items-center justify-between gap-2">
-        <CardTitle className="text-heading font-semibold text-xl text-[var(--color-text-primary)]">
-          Praças
-        </CardTitle>
-        <div className="flex items-center gap-2">
+    <div className="space-y-6">
+      <StatGrid>
+        <StatCard label="Praças" value={pracas.length} icon={MapPin} hint="nesta página" />
+        <StatCard label="Ativas" value={ativas} icon={Power} tone="success" hint="nesta página" />
+        <StatCard label="Inativas" value={pracas.length - ativas} icon={PowerOff} tone="muted" hint="nesta página" />
+      </StatGrid>
+
+      <Card className="w-full bg-[var(--color-surface)] border-[var(--color-border)] rounded-[var(--radius)] shadow-soft">
+        <CardHeader className="p-6 pb-4 flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-heading font-semibold text-xl text-[var(--color-text-primary)]">
+            Praças de atendimento
+          </CardTitle>
           <label className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] cursor-pointer">
             <input
               type="checkbox"
@@ -196,16 +209,10 @@ export function PracasList({ lojaId, initialData, initialParams, initialError }:
             />
             Mostrar inativas
           </label>
-        </div>
-      </CardHeader>
-      <CardContent className="p-6 pt-0">
-        {currentError && (
-          <div
-            className="mb-4 p-4 rounded-[var(--radius)] bg-[var(--color-error-bg)] border border-[var(--color-error)] text-[var(--color-error-text)] text-ui text-sm flex items-center gap-3"
-            role="alert"
-          >
-            <AlertCircle className="h-5 w-5 flex-shrink-0" aria-hidden="true" />
-            <div className="flex-1">
+        </CardHeader>
+        <CardContent className="p-6 pt-0">
+          {currentError && (
+            <ErrorAlert className="mb-4">
               <p className="font-medium">{errorMessage(currentError)}</p>
               {canRetry(currentError) && (
                 <Button
@@ -228,181 +235,181 @@ export function PracasList({ lojaId, initialData, initialParams, initialError }:
                   )}
                 </Button>
               )}
-            </div>
-          </div>
-        )}
+            </ErrorAlert>
+          )}
 
-        {isLoading && pracas.length === 0 && (
-          <div className="hidden md:block"><SkeletonTable rows={5} cols={5} /></div>
-        )}
-        {isLoading && pracas.length === 0 && (
-          <div className="md:hidden"><SkeletonCards count={3} /></div>
-        )}
+          {isLoading && pracas.length === 0 && (
+            <div className="hidden md:block"><SkeletonTable rows={5} cols={5} /></div>
+          )}
+          {isLoading && pracas.length === 0 && (
+            <div className="md:hidden"><SkeletonCards count={3} /></div>
+          )}
 
-        {showEmptyState && (
-          <EmptyState
-            icon={MapPin}
-            title="Nenhuma praça cadastrada"
-            description={offset > 0 ? "Nenhuma praça nesta página." : "Nenhuma praça cadastrada para esta loja."}
-          />
-        )}
+          {showEmptyState && (
+            <EmptyState
+              icon={MapPin}
+              title="Nenhuma praça cadastrada"
+              description={offset > 0 ? "Nenhuma praça nesta página." : "Nenhuma praça cadastrada para esta loja."}
+            />
+          )}
 
-        {hasPracasToShow && (
-          <>
-            {/* Desktop table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-ui text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)]">
-                    <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Nome</th>
-                    <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Descrição</th>
-                    <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Ordem</th>
-                    <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Status</th>
-                    <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Ações</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredPracas.map((praca) => (
-                    <tr key={praca.id} className="border-b border-[var(--color-border)] hover:bg-[var(--color-bg)]">
-                      <td className="py-3 px-4 text-[var(--color-text-primary)] font-medium">{praca.nome}</td>
-                      <td className="py-3 px-4 text-[var(--color-text-secondary)]">{praca.descricao || "—"}</td>
-                      <td className="py-3 px-4 text-[var(--color-text-secondary)]">{praca.ordem_exibicao}</td>
-                      <td className="py-3 px-4">
-                        <StatusBadge variant={praca.ativa ? "success" : "error"} dot>
-                          {praca.ativa ? "Ativa" : "Inativa"}
-                        </StatusBadge>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-2">
-                          {praca.ativa && (
-                            <Link
-                              href={`/operacao/lojas/${encodeURIComponent(lojaId)}/pracas/${encodeURIComponent(praca.id)}`}
-                              className="inline-flex items-center justify-center h-8 px-3 text-sm font-medium text-ui border border-[var(--color-border)] rounded-md hover:bg-[var(--color-bg)] transition-colors"
-                            >
-                              Operar praça
-                            </Link>
-                          )}
-                          <Button variant="outline" size="sm" className="h-8 text-ui gap-1" onClick={() => handleEdit(praca)} disabled={actionBusy}>
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button variant="outline" size="sm" className="h-8 text-ui gap-1 text-red-600 hover:text-red-700" onClick={() => handleDelete(praca)} disabled={actionBusy}>
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </td>
+          {hasPracasToShow && (
+            <>
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-ui text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--color-border)]">
+                      <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Nome</th>
+                      <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Descrição</th>
+                      <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Ordem</th>
+                      <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Status</th>
+                      <th className="text-left py-3 px-4 font-medium text-[var(--color-text-secondary)]">Ações</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {filteredPracas.map((praca) => (
+                      <tr key={praca.id} className="border-b border-[var(--color-border)] hover:bg-[var(--color-bg)]">
+                        <td className="py-3 px-4 text-[var(--color-text-primary)] font-medium">
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: praca.cor || "var(--color-border)" }}
+                              aria-hidden="true"
+                            />
+                            {praca.nome}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-[var(--color-text-secondary)]">{praca.descricao || "—"}</td>
+                        <td className="py-3 px-4 text-[var(--color-text-secondary)]">{praca.ordem_exibicao}</td>
+                        <td className="py-3 px-4">
+                          <StatusBadge variant={praca.ativa ? "success" : "error"} dot>
+                            {praca.ativa ? "Ativa" : "Inativa"}
+                          </StatusBadge>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex flex-wrap gap-2">
+                            {praca.ativa && (
+                              <Button asChild variant="outline" size="sm" className="h-8 text-ui">
+                                <Link href={`/operacao/lojas/${encodeURIComponent(lojaId)}/pracas/${encodeURIComponent(praca.id)}`}>
+                                  Operar praça
+                                </Link>
+                              </Button>
+                            )}
+                            <Button variant="outline" size="sm" className="h-8 text-ui gap-1" onClick={() => handleEdit(praca)} disabled={actionBusy} aria-label={`Editar ${praca.nome}`}>
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 text-ui gap-1 text-red-600 hover:text-red-700" onClick={() => handleDelete(praca)} disabled={actionBusy} aria-label={`Excluir ${praca.nome}`}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-            {/* Mobile cards */}
-            <div className="md:hidden space-y-3">
-              {filteredPracas.map((praca) => (
-                <div key={praca.id} className="border border-[var(--color-border)] rounded-[var(--radius)] p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-medium text-[var(--color-text-primary)]">{praca.nome}</p>
-                      {praca.descricao && <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">{praca.descricao}</p>}
+              {/* Mobile cards */}
+              <div className="md:hidden space-y-3">
+                {filteredPracas.map((praca) => (
+                  <div key={praca.id} className="border border-[var(--color-border)] rounded-[var(--radius)] p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-medium text-[var(--color-text-primary)]">{praca.nome}</p>
+                        {praca.descricao && <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">{praca.descricao}</p>}
+                      </div>
+                      <StatusBadge variant={praca.ativa ? "success" : "error"} dot>
+                        {praca.ativa ? "Ativa" : "Inativa"}
+                      </StatusBadge>
                     </div>
-                    <StatusBadge variant={praca.ativa ? "success" : "error"} dot>
-                      {praca.ativa ? "Ativa" : "Inativa"}
-                    </StatusBadge>
+                    <div className="flex flex-wrap gap-2">
+                      {praca.ativa && (
+                        <Button asChild variant="outline" size="sm" className="h-10 flex-1 text-ui">
+                          <Link href={`/operacao/lojas/${encodeURIComponent(lojaId)}/pracas/${encodeURIComponent(praca.id)}`}>
+                            Operar praça
+                          </Link>
+                        </Button>
+                      )}
+                      <Button variant="outline" size="sm" className="h-10 text-ui" onClick={() => handleEdit(praca)} disabled={actionBusy} aria-label={`Editar ${praca.nome}`}>
+                        <Edit2 className="h-4 w-4" />
+                      </Button>
+                      <Button variant="outline" size="sm" className="h-10 text-ui text-red-600" onClick={() => handleDelete(praca)} disabled={actionBusy} aria-label={`Excluir ${praca.nome}`}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {praca.ativa && (
-                      <Link
-                        href={`/operacao/lojas/${encodeURIComponent(lojaId)}/pracas/${encodeURIComponent(praca.id)}`}
-                        className="inline-flex items-center justify-center h-10 flex-1 text-sm font-medium text-ui border border-[var(--color-border)] rounded-md hover:bg-[var(--color-bg)] transition-colors"
-                      >
-                        Operar praça
-                      </Link>
-                    )}
-                    <Button variant="outline" size="sm" className="h-10 text-ui" onClick={() => handleEdit(praca)} disabled={actionBusy}>
-                      <Edit2 className="h-4 w-4" />
-                    </Button>
-                    <Button variant="outline" size="sm" className="h-10 text-ui text-red-600" onClick={() => handleDelete(praca)} disabled={actionBusy}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+                ))}
+              </div>
+            </>
+          )}
 
-        {(pracas.length > 0 || (!currentError && offset > 0)) && (
-          <div className="mt-6 flex items-center justify-between">
-            <div className="text-ui text-sm text-[var(--color-text-secondary)]">
-              Exibindo {filteredPracas.length} praça{filteredPracas.length !== 1 ? "s" : ""}
-              {offset > 0 ? ` (a partir de ${offset + 1})` : ""}
+          {(pracas.length > 0 || (!currentError && offset > 0)) && (
+            <div className="mt-6 flex items-center justify-between">
+              <div className="text-ui text-sm text-[var(--color-text-secondary)]">
+                Exibindo {filteredPracas.length} praça{filteredPracas.length !== 1 ? "s" : ""}
+                {offset > 0 ? ` (a partir de ${offset + 1})` : ""}
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-ui"
+                  onClick={handlePrevious}
+                  disabled={offset === 0 || isLoading}
+                  aria-label="Página anterior"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Anterior</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-ui"
+                  onClick={handleNext}
+                  disabled={!canGoNext || isLoading || Boolean(currentError)}
+                  aria-label="Próxima página"
+                >
+                  <span className="hidden sm:inline">Próxima</span>
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 text-ui"
-                onClick={handlePrevious}
-                disabled={offset === 0 || isLoading}
-                aria-label="Página anterior"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Anterior</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 text-ui"
-                onClick={handleNext}
-                disabled={!canGoNext || isLoading || Boolean(currentError)}
-                aria-label="Próxima página"
-              >
-                <span className="hidden sm:inline">Próxima</span>
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Modal
+        open={Boolean(editingPraca)}
+        onClose={() => setEditingPraca(null)}
+        title="Editar praça"
+        description="Ajuste o nome, a descrição, a cor e a ordem de exibição."
+      >
+        <div className="space-y-4">
+          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
+            Nome
+            <input value={editNome} onChange={(e) => setEditNome(e.target.value)} className={inputClass} />
+          </label>
+          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
+            Descrição
+            <input value={editDescricao} onChange={(e) => setEditDescricao(e.target.value)} className={inputClass} />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
+              Cor
+              <input type="color" value={editCor} onChange={(e) => setEditCor(e.target.value)} className="h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] p-1" />
+            </label>
+            <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
+              Ordem
+              <input type="number" min={0} step={1} value={editOrdem} onChange={(e) => setEditOrdem(e.target.value)} className={inputClass} />
+            </label>
           </div>
-        )}
-      </CardContent>
-
-      {/* Edit modal */}
-      {editingPraca && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/40" onClick={() => setEditingPraca(null)} />
-          <div className="relative w-full max-w-lg bg-[var(--color-surface)] rounded-[var(--radius-lg)] shadow-xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-heading font-semibold text-lg text-[var(--color-text-primary)]">Editar praça</h2>
-              <Button variant="ghost" size="icon" onClick={() => setEditingPraca(null)} aria-label="Fechar">
-                <X className="h-5 w-5" />
-              </Button>
-            </div>
-            <div className="space-y-4">
-              <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
-                Nome
-                <input value={editNome} onChange={(e) => setEditNome(e.target.value)} className="h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-text-primary)]" />
-              </label>
-              <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
-                Descrição
-                <input value={editDescricao} onChange={(e) => setEditDescricao(e.target.value)} className="h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-text-primary)]" />
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
-                  Cor
-                  <input type="color" value={editCor} onChange={(e) => setEditCor(e.target.value)} className="h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] p-1" />
-                </label>
-                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
-                  Ordem
-                  <input type="number" min={0} step={1} value={editOrdem} onChange={(e) => setEditOrdem(e.target.value)} className="h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-text-primary)]" />
-                </label>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setEditingPraca(null)}>Cancelar</Button>
-                <Button variant="brand" onClick={handleSaveEdit} disabled={actionBusy}>{actionBusy ? "Salvando…" : "Salvar"}</Button>
-              </div>
-            </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setEditingPraca(null)}>Cancelar</Button>
+            <Button variant="brand" onClick={handleSaveEdit} disabled={actionBusy}>{actionBusy ? "Salvando…" : "Salvar"}</Button>
           </div>
         </div>
-      )}
-    </Card>
+      </Modal>
+    </div>
   );
 }

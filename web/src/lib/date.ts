@@ -26,3 +26,19 @@ export function formatDateOnly(value: string): string {
   if (!match) return value
   return `${match[3]}/${match[2]}/${match[1]}`
 }
+
+// Formata um timestamp ISO como HH:MM:SS no fuso da operação. O fuso explícito
+// evita divergência entre SSR (container em UTC) e cliente (America/Sao_Paulo),
+// que causava hydration mismatch no painel.
+export function formatTimeInOperationTimezone(value?: string | null): string {
+  if (!value) return ""
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: OPERATION_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(date)
+}

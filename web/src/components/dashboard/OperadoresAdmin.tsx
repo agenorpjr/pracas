@@ -2,10 +2,12 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2, Users } from "lucide-react";
+import { Loader2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorAlert, SuccessAlert } from "@/components/ui/feedback";
 import { createOperadorAction, listPracasGerenciaveisAction, setUsuarioAtivoAction, updateUsuarioAction } from "@/lib/api/usuarios-actions";
 import type { ApiReadError, LojaResponse, PracaResponse, UsuarioResponse } from "@/lib/api/types";
 
@@ -113,68 +115,132 @@ export function OperadoresAdmin({ lojas, usuarios, usuarioAtualId }: { lojas: Lo
     setEditingUser(usuario);
   }
 
-  return <div className="space-y-6">
-    <section className="rounded-xl border border-[var(--color-border)] p-5">
-      <h2 className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">Cadastrar operador</h2>
-      <p className="mt-1 text-sm text-[var(--color-text-secondary)]">O acesso será limitado à loja e às praças escolhidas, com a permissão de operação.</p>
-      {lojas.length === 0 ? <p className="mt-4 text-sm text-[var(--color-text-secondary)]">Você não tem lojas no seu escopo de gestão de usuários.</p> : <form onSubmit={submit} className="mt-4 space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nome<input required maxLength={255} value={nome} onChange={(event) => setNome(event.target.value)} className={fieldClass} /></label>
-          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Email<input required type="email" maxLength={255} value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} /></label>
-          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Senha inicial<input required type="password" minLength={12} maxLength={72} autoComplete="new-password" value={senha} onChange={(event) => setSenha(event.target.value)} className={fieldClass} /></label>
-          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Loja<select value={lojaId} onChange={(event) => selectLoja(event.target.value)} className={fieldClass}>{lojas.map((loja) => <option key={loja.id} value={loja.id}>{loja.nome} ({loja.codigo})</option>)}</select></label>
-        </div>
-        <fieldset>
-          <legend className="text-sm font-medium text-[var(--color-text-primary)]">Praças autorizadas</legend>
-          {loadingPracas ? <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Carregando praças…</p> : plazaError ? <div className="mt-2 flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-[var(--color-error-text)]">{plazaError.message}</p><Button type="button" size="sm" variant="outline" onClick={retryPracas}>Tentar novamente</Button></div> : pracas.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Cadastre uma praça ativa nesta loja antes de criar o operador.</p> : <div className="mt-2 grid gap-2 sm:grid-cols-2">{pracas.map((praca) => <label key={praca.id} className="flex items-center gap-2 rounded-md border border-[var(--color-border)] p-3 text-sm text-[var(--color-text-primary)]"><input type="checkbox" checked={pracaIds.includes(praca.id)} onChange={() => togglePraca(praca.id)} />{praca.nome}</label>)}</div>}
-        </fieldset>
-        <Button type="submit" disabled={submitting || loadingPracas || pracas.length === 0 || pracaIds.length === 0}>{submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />Criando…</> : "Criar operador"}</Button>
-      </form>}
-      {error && <p role="alert" className="mt-3 flex items-center gap-2 text-sm text-[var(--color-error-text)]"><AlertCircle className="h-4 w-4" aria-hidden="true" />{error.message}</p>}
-      {notice && <p role="status" className="mt-3 text-sm text-[var(--color-success-text)]">{notice}</p>}
-    </section>
-
-    <section className="rounded-xl border border-[var(--color-border)] p-5">
-      <h2 className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">Usuários da empresa</h2>
-      {userActionError && <p role="alert" className="mt-3 text-sm text-[var(--color-error-text)]">{userActionError.message}</p>}
-      {userActionNotice && <p role="status" className="mt-3 text-sm text-[var(--color-success-text)]">{userActionNotice}</p>}
-      {usuarios.length === 0 ? <EmptyState icon={Users} title="Nenhum usuário" description="Nenhum usuário encontrado." /> : <>
-        {/* Desktop list */}
-        <ul className="hidden md:block mt-3 divide-y divide-[var(--color-border)]">{usuarios.map((usuario) => <li key={usuario.id} className="py-3">
-          {editingUser?.id === usuario.id ? <EditUsuarioForm usuario={usuario} lojas={lojas} onCancel={() => setEditingUser(undefined)} onSaved={(message) => { setEditingUser(undefined); setUserActionNotice(message); }} /> : <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="font-medium text-[var(--color-text-primary)]">{usuario.nome}</p>
-              <p className="text-sm text-[var(--color-text-secondary)]">{usuario.email}</p>
-              <p className="mt-0.5 text-xs text-[var(--color-text-tertiary)]">{describeUsuario(usuario, lojas)}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <StatusBadge variant={usuario.ativo ? "success" : "error"} dot>{usuario.ativo ? "Ativo" : "Inativo"}</StatusBadge>
-              <Button type="button" size="sm" variant="outline" disabled={Boolean(userActionId)} onClick={() => startEdit(usuario)}>Editar</Button>
-              {usuario.id !== usuarioAtualId && <Button type="button" size="sm" variant="outline" disabled={Boolean(userActionId)} onClick={() => void changeUserStatus(usuario.id, !usuario.ativo)}>{userActionId === usuario.id ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{usuario.ativo ? "Desativando…" : "Reativando…"}</> : usuario.ativo ? "Desativar" : "Reativar"}</Button>}
-            </div>
-          </div>}
-        </li>)}</ul>
-
-        {/* Mobile cards */}
-        <div className="md:hidden mt-3 space-y-3">{usuarios.map((usuario) => <div key={usuario.id} className="border border-[var(--color-border)] rounded-[var(--radius)] p-4 space-y-3">
-          {editingUser?.id === usuario.id ? <EditUsuarioForm usuario={usuario} lojas={lojas} onCancel={() => setEditingUser(undefined)} onSaved={(message) => { setEditingUser(undefined); setUserActionNotice(message); }} /> : <>
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="font-medium text-[var(--color-text-primary)]">{usuario.nome}</p>
-                <p className="text-sm text-[var(--color-text-secondary)]">{usuario.email}</p>
-                <p className="mt-0.5 text-xs text-[var(--color-text-tertiary)]">{describeUsuario(usuario, lojas)}</p>
+  return (
+    <div className="space-y-6">
+      <Card className="border-[var(--color-border)] bg-[var(--color-surface)]">
+        <CardHeader className="pb-4">
+          <CardTitle className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">Cadastrar operador</CardTitle>
+          <p className="text-ui text-sm text-[var(--color-text-secondary)]">
+            O acesso será limitado à loja e às praças escolhidas, com a permissão de operação.
+          </p>
+        </CardHeader>
+        <CardContent className="pt-0">
+          {lojas.length === 0 ? (
+            <p className="text-sm text-[var(--color-text-secondary)]">Você não tem lojas no seu escopo de gestão de usuários.</p>
+          ) : (
+            <form onSubmit={submit} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nome<input required maxLength={255} value={nome} onChange={(event) => setNome(event.target.value)} className={fieldClass} /></label>
+                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Email<input required type="email" maxLength={255} value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} /></label>
+                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Senha inicial<input required type="password" minLength={12} maxLength={72} autoComplete="new-password" value={senha} onChange={(event) => setSenha(event.target.value)} className={fieldClass} /></label>
+                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Loja<select value={lojaId} onChange={(event) => selectLoja(event.target.value)} className={fieldClass}>{lojas.map((loja) => <option key={loja.id} value={loja.id}>{loja.nome} ({loja.codigo})</option>)}</select></label>
               </div>
-              <StatusBadge variant={usuario.ativo ? "success" : "error"} dot>{usuario.ativo ? "Ativo" : "Inativo"}</StatusBadge>
-            </div>
-            <div className="flex gap-2">
-              <Button type="button" size="sm" variant="outline" className="flex-1" disabled={Boolean(userActionId)} onClick={() => startEdit(usuario)}>Editar</Button>
-              {usuario.id !== usuarioAtualId && <Button type="button" size="sm" variant="outline" className="flex-1" disabled={Boolean(userActionId)} onClick={() => void changeUserStatus(usuario.id, !usuario.ativo)}>{usuario.ativo ? "Desativar" : "Reativar"}</Button>}
-            </div>
-          </>}
-        </div>)}</div>
-      </>}
-    </section>
-  </div>;
+              <fieldset>
+                <legend className="text-sm font-medium text-[var(--color-text-primary)]">Praças autorizadas</legend>
+                {loadingPracas ? (
+                  <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Carregando praças…</p>
+                ) : plazaError ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <p role="alert" className="text-sm text-[var(--color-error-text)]">{plazaError.message}</p>
+                    <Button type="button" size="sm" variant="outline" onClick={retryPracas}>Tentar novamente</Button>
+                  </div>
+                ) : pracas.length === 0 ? (
+                  <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Cadastre uma praça ativa nesta loja antes de criar o operador.</p>
+                ) : (
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {pracas.map((praca) => (
+                      <label key={praca.id} className="flex items-center gap-2 rounded-md border border-[var(--color-border)] p-3 text-sm text-[var(--color-text-primary)]">
+                        <input type="checkbox" checked={pracaIds.includes(praca.id)} onChange={() => togglePraca(praca.id)} />
+                        {praca.nome}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+              <Button type="submit" variant="brand" disabled={submitting || loadingPracas || pracas.length === 0 || pracaIds.length === 0}>
+                {submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />Criando…</> : "Criar operador"}
+              </Button>
+            </form>
+          )}
+          {error && <ErrorAlert className="mt-3">{error.message}</ErrorAlert>}
+          {notice && <SuccessAlert className="mt-3">{notice}</SuccessAlert>}
+        </CardContent>
+      </Card>
+
+      <Card className="border-[var(--color-border)] bg-[var(--color-surface)]">
+        <CardHeader className="pb-4">
+          <CardTitle className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">Usuários da empresa</CardTitle>
+        </CardHeader>
+        <CardContent className="pt-0">
+          {userActionError && <ErrorAlert className="mb-3">{userActionError.message}</ErrorAlert>}
+          {userActionNotice && <SuccessAlert className="mb-3">{userActionNotice}</SuccessAlert>}
+          {usuarios.length === 0 ? (
+            <EmptyState icon={Users} title="Nenhum usuário" description="Nenhum usuário encontrado." />
+          ) : (
+            <>
+              {/* Desktop list */}
+              <ul className="hidden md:block divide-y divide-[var(--color-border)]">
+                {usuarios.map((usuario) => (
+                  <li key={usuario.id} className="py-3">
+                    {editingUser?.id === usuario.id ? (
+                      <EditUsuarioForm usuario={usuario} lojas={lojas} onCancel={() => setEditingUser(undefined)} onSaved={(message) => { setEditingUser(undefined); setUserActionNotice(message); }} />
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="font-medium text-[var(--color-text-primary)]">{usuario.nome}</p>
+                          <p className="text-sm text-[var(--color-text-secondary)]">{usuario.email}</p>
+                          <p className="mt-0.5 text-xs text-[var(--color-text-tertiary)]">{describeUsuario(usuario, lojas)}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <StatusBadge variant={usuario.ativo ? "success" : "error"} dot>{usuario.ativo ? "Ativo" : "Inativo"}</StatusBadge>
+                          <Button type="button" size="sm" variant="outline" disabled={Boolean(userActionId)} onClick={() => startEdit(usuario)}>Editar</Button>
+                          {usuario.id !== usuarioAtualId && (
+                            <Button type="button" size="sm" variant="outline" disabled={Boolean(userActionId)} onClick={() => void changeUserStatus(usuario.id, !usuario.ativo)}>
+                              {userActionId === usuario.id ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{usuario.ativo ? "Desativando…" : "Reativando…"}</> : usuario.ativo ? "Desativar" : "Reativar"}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+
+              {/* Mobile cards */}
+              <div className="md:hidden space-y-3">
+                {usuarios.map((usuario) => (
+                  <div key={usuario.id} className="border border-[var(--color-border)] rounded-[var(--radius)] p-4 space-y-3">
+                    {editingUser?.id === usuario.id ? (
+                      <EditUsuarioForm usuario={usuario} lojas={lojas} onCancel={() => setEditingUser(undefined)} onSaved={(message) => { setEditingUser(undefined); setUserActionNotice(message); }} />
+                    ) : (
+                      <>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-medium text-[var(--color-text-primary)]">{usuario.nome}</p>
+                            <p className="text-sm text-[var(--color-text-secondary)]">{usuario.email}</p>
+                            <p className="mt-0.5 text-xs text-[var(--color-text-tertiary)]">{describeUsuario(usuario, lojas)}</p>
+                          </div>
+                          <StatusBadge variant={usuario.ativo ? "success" : "error"} dot>{usuario.ativo ? "Ativo" : "Inativo"}</StatusBadge>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button type="button" size="sm" variant="outline" className="flex-1" disabled={Boolean(userActionId)} onClick={() => startEdit(usuario)}>Editar</Button>
+                          {usuario.id !== usuarioAtualId && (
+                            <Button type="button" size="sm" variant="outline" className="flex-1" disabled={Boolean(userActionId)} onClick={() => void changeUserStatus(usuario.id, !usuario.ativo)}>
+                              {usuario.ativo ? "Desativar" : "Reativar"}
+                            </Button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 function describeUsuario(usuario: UsuarioResponse, lojas: LojaResponse[]): string {
@@ -247,22 +313,41 @@ function EditUsuarioForm({ usuario, lojas, onCancel, onSaved }: { usuario: Usuar
     }
   }
 
-  return <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-    <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nome<input required maxLength={255} value={nome} onChange={(event) => setNome(event.target.value)} className={fieldClass} /></label>
-    <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Email<input required type="email" maxLength={255} value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} /></label>
-    {!isAdmin && <>
-      <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Papel<select value={papel} onChange={(event) => setPapel(event.target.value)} className={fieldClass}><option value="OPERADOR">Operador</option><option value="PAINEL">Painel</option></select></label>
-      <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Loja<select value={lojaId} onChange={(event) => { const next = event.target.value; setLojaId(next); setPracaIds([]); setPracasLoad({ lojaId: next, status: "loading" }); }} className={fieldClass}>{lojas.map((loja) => <option key={loja.id} value={loja.id}>{loja.nome} ({loja.codigo})</option>)}</select></label>
-      {papel === "OPERADOR" && <fieldset className="sm:col-span-2">
-        <legend className="text-sm font-medium text-[var(--color-text-primary)]">Praças autorizadas</legend>
-        {loadingPracas ? <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Carregando praças…</p> : pracas.length === 0 ? <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Nenhuma praça ativa nesta loja.</p> : <div className="mt-2 grid gap-2 sm:grid-cols-2">{pracas.map((praca) => <label key={praca.id} className="flex items-center gap-2 rounded-md border border-[var(--color-border)] p-3 text-sm text-[var(--color-text-primary)]"><input type="checkbox" checked={pracaIds.includes(praca.id)} onChange={() => setPracaIds((current) => current.includes(praca.id) ? current.filter((id) => id !== praca.id) : [...current, praca.id])} />{praca.nome}</label>)}</div>}
-      </fieldset>}
-    </>}
-    <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nova senha (opcional)<input type="password" minLength={12} maxLength={72} autoComplete="new-password" value={senha} onChange={(event) => setSenha(event.target.value)} className={fieldClass} /><span className="text-xs">Deixe em branco para manter a senha atual.</span></label>
-    {error && <p role="alert" className="sm:col-span-2 text-sm text-[var(--color-error-text)]">{error.message}</p>}
-    <div className="flex items-end gap-2 sm:col-span-2">
-      <Button type="submit" size="sm" disabled={busy}>{busy ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Salvando…</> : "Salvar"}</Button>
-      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>Cancelar</Button>
-    </div>
-  </form>;
+  return (
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+      <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nome<input required maxLength={255} value={nome} onChange={(event) => setNome(event.target.value)} className={fieldClass} /></label>
+      <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Email<input required type="email" maxLength={255} value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} /></label>
+      {!isAdmin && (
+        <>
+          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Papel<select value={papel} onChange={(event) => setPapel(event.target.value)} className={fieldClass}><option value="OPERADOR">Operador</option><option value="PAINEL">Painel</option></select></label>
+          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Loja<select value={lojaId} onChange={(event) => { const next = event.target.value; setLojaId(next); setPracaIds([]); setPracasLoad({ lojaId: next, status: "loading" }); }} className={fieldClass}>{lojas.map((loja) => <option key={loja.id} value={loja.id}>{loja.nome} ({loja.codigo})</option>)}</select></label>
+          {papel === "OPERADOR" && (
+            <fieldset className="sm:col-span-2">
+              <legend className="text-sm font-medium text-[var(--color-text-primary)]">Praças autorizadas</legend>
+              {loadingPracas ? (
+                <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Carregando praças…</p>
+              ) : pracas.length === 0 ? (
+                <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Nenhuma praça ativa nesta loja.</p>
+              ) : (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {pracas.map((praca) => (
+                    <label key={praca.id} className="flex items-center gap-2 rounded-md border border-[var(--color-border)] p-3 text-sm text-[var(--color-text-primary)]">
+                      <input type="checkbox" checked={pracaIds.includes(praca.id)} onChange={() => setPracaIds((current) => current.includes(praca.id) ? current.filter((id) => id !== praca.id) : [...current, praca.id])} />
+                      {praca.nome}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>
+          )}
+        </>
+      )}
+      <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nova senha (opcional)<input type="password" minLength={12} maxLength={72} autoComplete="new-password" value={senha} onChange={(event) => setSenha(event.target.value)} className={fieldClass} /><span className="text-xs">Deixe em branco para manter a senha atual.</span></label>
+      {error && <ErrorAlert className="sm:col-span-2">{error.message}</ErrorAlert>}
+      <div className="flex items-end gap-2 sm:col-span-2">
+        <Button type="submit" size="sm" variant="brand" disabled={busy}>{busy ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Salvando…</> : "Salvar"}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>Cancelar</Button>
+      </div>
+    </form>
+  );
 }

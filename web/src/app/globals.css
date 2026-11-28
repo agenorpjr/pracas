@@ -11,7 +11,7 @@
   font-family: 'Open Sans';
   font-weight: 400 600;
   font-display: swap;
-  src: url('https://fonts.gstatic.com/s/opensans/v40/memSYaGs126MiZpBA-UvWbX2vVnXBbObj2OVZyOOSr4dVJWUgsjZ0B4gaVQUwaE.woff2') format('woff2');
+  src: url('https://fonts.gstatic.com/s/opensans/v44/memvYaGs126MiZpBA-UvWbX2vVnXBbObj2OVTS-muw.woff2') format('woff2');
 }
 
 :root {
@@ -20,6 +20,7 @@
   --color-surface: #FFFFFF;
   --color-text-primary: #07121F;
   --color-text-secondary: #526174;
+  --color-text-tertiary: #7A8798;
   --color-border: #E2E8F0;
   --color-btn-primary: #FFC61A;
   --color-btn-primary-text: #07121F;
@@ -75,37 +76,40 @@
   --radius-lg: var(--radius-lg);
 }
 
-* {
-  border-color: var(--color-border);
-}
+/* Estilos base em @layer base: assim as utilities do Tailwind (ex.: text-white)
+   vencem o `color` padrão dos headings. Sem o layer, o seletor `h1..h6` (CSS
+   sem layer) sobrescrevia `text-white` e os títulos do painel saíam pretos. */
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
 
-html {
-  font-family: var(--font-ui);
-}
+  html {
+    font-family: var(--font-ui);
+  }
 
-body {
-  background: var(--color-bg);
-  color: var(--color-text-primary);
-  font-family: var(--font-ui);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  line-height: 1.5;
-}
+  body {
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    line-height: 1.5;
+  }
 
-h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-heading);
-  font-weight: 600;
-  color: var(--color-text-primary);
-  line-height: 1.2;
-}
+  /* Sem `color` aqui: os headings herdam a cor do body e as utilities
+     (ex.: text-white no painel da TV) podem sobrescrever sem conflito. */
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    font-weight: 600;
+    line-height: 1.2;
+  }
 
-/* Focus visible global */
-:focus-visible {
-  outline: none;
-  ring: 2px;
-  ring-color: var(--color-focus-ring);
-  ring-offset: 2px;
-  ring-offset-color: var(--color-surface);
+  /* Focus visible global */
+  :focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
 }
 
 /* Utility classes */

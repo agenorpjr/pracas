@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { usePublicPanelSnapshot } from "@/components/public/PublicPanelClient";
 import { callTicketForPracaAction, operateTicketPracaAction } from "@/lib/api/operacao-actions";
 import { getTicketHistoryByPracaAction } from "@/lib/api/lojas-actions";
-import { formatDateOnly, todayInOperationTimezone } from "@/lib/date";
+import { formatDateOnly, formatTimeInOperationTimezone, todayInOperationTimezone } from "@/lib/date";
 import type { ApiReadError, TicketHistoryItem, TicketPracaAction, TicketPracaLookupResponse } from "@/lib/api/types";
 import type { PublicPanelSnapshot } from "@/lib/api/public-panel-types";
 
@@ -35,9 +35,7 @@ function errorMessage(error: ApiReadError): string {
 }
 
 function time(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleTimeString("pt-BR");
+  return formatTimeInOperationTimezone(value);
 }
 
 function formatDate(dateStr: string): string {

@@ -30,7 +30,7 @@ export async function AppLayout({ children }: AppLayoutProps) {
     <div className="min-h-screen bg-[var(--color-bg)] flex flex-col lg:flex-row">
       <SidebarNav me={me} />
       <main className="flex-1 p-4 lg:p-8">
-        <div className="max-w-[900px] mx-auto">
+        <div className="mx-auto max-w-[1100px]">
           {children}
         </div>
       </main>

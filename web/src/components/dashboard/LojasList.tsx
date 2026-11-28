@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import { ChevronLeft, ChevronRight, AlertCircle, RefreshCw, Store, Plus, Edit2, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw, Store, Edit2, Trash2, Power, PowerOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -9,10 +9,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SkeletonTable, SkeletonCards } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { ErrorAlert } from "@/components/ui/feedback";
+import { Modal } from "@/components/ui/modal";
 import type { LojaResponse, ListLojasParams } from "@/lib/api/types";
 import { listLojasForPagination, deleteLojaAction, updateLojaAction } from "@/lib/api/lojas-actions";
 
 const DEFAULT_LIMIT = 50;
+
+const inputClass =
+  "h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-text-primary)]";
 
 interface LojasListProps {
   initialData: LojaResponse[];
@@ -137,38 +143,39 @@ export function LojasList({
 
   const isEmptyPage = lojas.length === 0;
   const showEmptyMessage = isEmptyPage && !currentError && !isLoading;
+  const ativas = lojas.filter((loja) => loja.ativo).length;
 
   return (
-    <div className="w-full">
+    <div className="space-y-6">
+      <StatGrid>
+        <StatCard label="Lojas" value={lojas.length} icon={Store} hint="nesta página" />
+        <StatCard label="Ativas" value={ativas} icon={Power} tone="success" hint="nesta página" />
+        <StatCard label="Inativas" value={lojas.length - ativas} icon={PowerOff} tone="muted" hint="nesta página" />
+      </StatGrid>
+
       <Card className="w-full bg-[var(--color-surface)] border-[var(--color-border)] rounded-[var(--radius)] shadow-soft">
         <CardHeader className="p-6 pb-4">
           <CardTitle className="text-heading font-semibold text-xl text-[var(--color-text-primary)]">
-            Lojas
+            Lojas cadastradas
           </CardTitle>
         </CardHeader>
         <CardContent className="p-6 pt-0">
           {currentError && (
-            <div
-              className="mb-4 p-4 rounded-[var(--radius)] bg-[var(--color-error-bg)] border border-[var(--color-error)] text-[var(--color-error-text)] text-ui text-sm flex items-center gap-3"
-              role="alert"
-            >
-              <AlertCircle className="h-5 w-5 flex-shrink-0" aria-hidden="true" />
-              <div className="flex-1">
-                <p className="font-medium">{currentError.message}</p>
-                {currentError.error !== "forbidden" && currentError.error !== "unauthorized" && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-2 h-8 text-ui"
-                    onClick={handleRetry}
-                    disabled={isLoading}
-                  >
-                    <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
-                    Tentar novamente
-                  </Button>
-                )}
-              </div>
-            </div>
+            <ErrorAlert className="mb-4">
+              <p className="font-medium">{currentError.message}</p>
+              {currentError.error !== "forbidden" && currentError.error !== "unauthorized" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 h-8 text-ui"
+                  onClick={handleRetry}
+                  disabled={isLoading}
+                >
+                  <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Tentar novamente
+                </Button>
+              )}
+            </ErrorAlert>
           )}
 
           {isLoading && lojas.length === 0 && (
@@ -184,7 +191,7 @@ export function LojasList({
               title="Nenhuma loja encontrada"
               description={offset > 0 ? "Nenhuma loja nesta página." : "Nenhuma loja disponível para este usuário."}
               actionLabel="Criar primeira loja"
-              actionHref="/dashboard"
+              actionHref="/dashboard?nova=1"
             />
           )}
 
@@ -222,10 +229,10 @@ export function LojasList({
                             <Button asChild variant="outline" size="sm" className="h-8 text-ui gap-1">
                               <Link href={`/publico/painel/${encodeURIComponent(loja.id)}`}>Painel</Link>
                             </Button>
-                            <Button variant="outline" size="sm" className="h-8 text-ui gap-1" onClick={() => handleEdit(loja)} disabled={actionBusy}>
+                            <Button variant="outline" size="sm" className="h-8 text-ui gap-1" onClick={() => handleEdit(loja)} disabled={actionBusy} aria-label={`Editar ${loja.nome}`}>
                               <Edit2 className="h-3.5 w-3.5" />
                             </Button>
-                            <Button variant="outline" size="sm" className="h-8 text-ui gap-1 text-red-600 hover:text-red-700" onClick={() => handleDelete(loja)} disabled={actionBusy}>
+                            <Button variant="outline" size="sm" className="h-8 text-ui gap-1 text-red-600 hover:text-red-700" onClick={() => handleDelete(loja)} disabled={actionBusy} aria-label={`Excluir ${loja.nome}`}>
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
@@ -256,10 +263,10 @@ export function LojasList({
                       <Button asChild variant="outline" size="sm" className="h-9 flex-1 text-ui">
                         <Link href={`/dashboard/lojas/${encodeURIComponent(loja.id)}/tickets`}>Tickets</Link>
                       </Button>
-                      <Button variant="outline" size="sm" className="h-9 text-ui" onClick={() => handleEdit(loja)} disabled={actionBusy}>
+                      <Button variant="outline" size="sm" className="h-9 text-ui" onClick={() => handleEdit(loja)} disabled={actionBusy} aria-label={`Editar ${loja.nome}`}>
                         <Edit2 className="h-4 w-4" />
                       </Button>
-                      <Button variant="outline" size="sm" className="h-9 text-ui text-red-600" onClick={() => handleDelete(loja)} disabled={actionBusy}>
+                      <Button variant="outline" size="sm" className="h-9 text-ui text-red-600" onClick={() => handleDelete(loja)} disabled={actionBusy} aria-label={`Excluir ${loja.nome}`}>
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
@@ -304,34 +311,27 @@ export function LojasList({
         </CardContent>
       </Card>
 
-      {/* Edit modal */}
-      {editingLoja && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/40" onClick={() => setEditingLoja(null)} />
-          <div className="relative w-full max-w-lg bg-[var(--color-surface)] rounded-[var(--radius-lg)] shadow-xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-heading font-semibold text-lg text-[var(--color-text-primary)]">Editar loja</h2>
-              <Button variant="ghost" size="icon" onClick={() => setEditingLoja(null)} aria-label="Fechar">
-                <X className="h-5 w-5" />
-              </Button>
-            </div>
-            <div className="space-y-4">
-              <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
-                Nome
-                <input value={editNome} onChange={(e) => setEditNome(e.target.value)} className="h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-text-primary)]" />
-              </label>
-              <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
-                Código
-                <input value={editCodigo} onChange={(e) => setEditCodigo(e.target.value)} className="h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-3 font-mono text-[var(--color-text-primary)]" />
-              </label>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setEditingLoja(null)}>Cancelar</Button>
-                <Button variant="brand" onClick={handleSaveEdit} disabled={actionBusy}>{actionBusy ? "Salvando…" : "Salvar"}</Button>
-              </div>
-            </div>
+      <Modal
+        open={Boolean(editingLoja)}
+        onClose={() => setEditingLoja(null)}
+        title="Editar loja"
+        description="Atualize o nome e o código usados na operação."
+      >
+        <div className="space-y-4">
+          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
+            Nome
+            <input value={editNome} onChange={(e) => setEditNome(e.target.value)} className={inputClass} />
+          </label>
+          <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
+            Código
+            <input value={editCodigo} onChange={(e) => setEditCodigo(e.target.value)} className={`${inputClass} font-mono`} />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setEditingLoja(null)}>Cancelar</Button>
+            <Button variant="brand" onClick={handleSaveEdit} disabled={actionBusy}>{actionBusy ? "Salvando…" : "Salvar"}</Button>
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

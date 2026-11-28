@@ -216,7 +216,11 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 
 	// Add client to SSE hub
 	client := h.sseHub.AddClient(lojaID)
-	defer h.sseHub.RemoveClient(client)
+	h.Metrics().SSEClientConnected()
+	defer func() {
+		h.sseHub.RemoveClient(client)
+		h.Metrics().SSEClientDisconnected()
+	}()
 
 	// Ponto de corte do snapshot: capturado após assinar e antes das leituras.
 	snapshotSeq := h.eventHub.CurrentSeq(lojaID)
@@ -244,8 +248,11 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Heartbeat ticker
-	heartbeatTicker := time.NewTicker(15 * time.Second)
+	// Heartbeat ticker. Também é o intervalo de revalidação da sessão: cada
+	// tick revalida expiração do JWT e acesso ao painel (4 queries). 60s reduz
+	// a carga no banco em 4x mantendo a garantia de que uma sessão revogada
+	// encerra o stream em até 60s.
+	heartbeatTicker := time.NewTicker(60 * time.Second)
 	defer heartbeatTicker.Stop()
 
 	// Client disconnect detection
@@ -268,6 +275,7 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 				log.Debug().Err(err).Msg("Failed to write event")
 				return
 			}
+			h.Metrics().SSEEventDelivered()
 			if err := rc.Flush(); err != nil {
 				log.Debug().Err(err).Msg("Failed to flush event")
 				return

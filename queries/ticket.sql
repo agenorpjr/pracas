@@ -50,6 +50,8 @@ WHERE t.loja_id = sqlc.arg(loja_id)
   AND tp.praca_id = sqlc.arg(praca_id);
 
 -- name: CountTicketsByLoja :one
+-- Coberto por idx_tickets_loja_criado_em (loja_id, criado_em, id): o COUNT(*)
+-- por loja vira index-only scan em vez de full scan da tabela.
 SELECT COUNT(*)
 FROM tickets
 WHERE loja_id = $1;

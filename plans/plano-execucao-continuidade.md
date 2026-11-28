@@ -169,6 +169,8 @@ Correção aplicada:
 
 Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebSocket e não injetar headers internos do Next em navegações de documento.
 
+**Segunda armadilha (2026-11-28):** `X-Forwarded-Host` precisa incluir a porta (`$http_host`), não `$host`. O Next 16 compara `x-forwarded-host` com o `Origin` das Server Actions; com `$host` o valor vira `localhost` e o `Origin` é `localhost:8443`, então o login falha com `Invalid Server Actions request` (500). Sintoma: página de login renderiza, mas o POST do formulário retorna 500 e o log do `web` mostra `` `x-forwarded-host` header with value `localhost` does not match `origin` header with value `localhost:8443` ``.
+
 ### 2.10 Sessão 2026-11-28 — Sprints C/D
 
 #### 5.12 `proxy.ts` ✅
@@ -180,7 +182,7 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - Testes: [`internal/handler/input_validation_test.go`](../internal/handler/input_validation_test.go).
 
 #### 5.29 nginx ✅
-- [`nginx/conf.d/local.conf`](../nginx/conf.d/local.conf): removido `proxy_set_header Origin https://localhost:8443`; `X-Forwarded-Host` e `X-Forwarded-Port` passam a usar `$host`/`$server_port`.
+- [`nginx/conf.d/local.conf`](../nginx/conf.d/local.conf): removido `proxy_set_header Origin https://localhost:8443`; `X-Forwarded-Host` passa a usar `$http_host` (com porta, exigido pelas Server Actions) e `X-Forwarded-Port` usa `$server_port`.
 - `proxy_http_version 1.1` + `Upgrade`/`Connection` preservados (seção 2.9); `X-Nextjs-Data` continua ausente.
 
 #### 5.24 SSE re-auth ✅

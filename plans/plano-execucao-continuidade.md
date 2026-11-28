@@ -121,7 +121,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.5 Segredos no git | ✅ | nenhum segredo rastreado; rotação de chaves é ação operacional |
 | 5.6 Redis | ✅ | removido dos composes (decisão: não usar) |
 | 5.7 SSE multi-instância | ❌ | `EventHub` em memória |
-| 5.8 N+1 de autorização | ⚠️ | `ListLojas`/`ListUsuarios` ok; `ListMinhasPracasOperacionais` ainda é N+1 |
+| 5.8 N+1 de autorização | ✅ | `PracaAccessBatch` avalia N praças com 1 carga de usuário/permissões + 1 por loja |
 | 5.9 Papéis fixos | ✅ | migration `000011` (trigger + backfill) |
 | 5.10 `CreateUsuario` sem papel | ✅ | papel validado, default `PAINEL` |
 | 5.11 `UpdateUsuarioAdmin` sem `loja_id` | ✅ | aceita e valida `loja_id` |
@@ -129,21 +129,21 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.13 `CheckAllPracasRetiradas` | ✅ | `NOT EXISTS` |
 | 5.14 `PayloadLimit` | ✅ | middleware global removido; `MaxBytesReader` por handler |
 | 5.15 CORS credentials | ✅ | header também nas respostas reais |
-| 5.16 `AuthorizeLojaRead` e loja inativa | ⚠️ | decisão pendente; validação só em `AuthorizePainelRead`/`CanOperarPraca` |
+| 5.16 `AuthorizeLojaRead` e loja inativa | ✅ | decisão: escopo puro; atividade validada em `AuthorizePainelRead`/`CanOperarPraca` (teste) |
 | 5.17 Observabilidade | ✅ | `/metrics` (Prometheus) com latência/status por rota, clientes SSE, tickets criados; `METRICS_TOKEN` opcional |
 | 5.18 Auditoria | ✅ | tabela `audit_logs` + `internal/audit` (login/logout, cancelamento, loja/praça/usuário) |
-| 5.19 OpenAPI | ❌ | sem contrato publicado |
+| 5.19 OpenAPI | ✅ | `api/openapi.yaml` embutido, servido em `/openapi.yaml` + `/docs` |
 | 5.20 Testes E2E | ❌ | sem Playwright |
 | 5.21 Load testing | ❌ | sem k6 |
 | 5.22 Coluna `sequencia` | ✅ | migration `000012` + `GetNextSenhaNumberTyped` |
 | 5.23 `ListTickets` total | ✅ | migration `000013` (índice de paginação + parcial de ABERTO) |
 | 5.24 SSE re-auth 15s | ✅ | heartbeat/re-auth de 60s |
-| 5.25 Status `PRONTO` | ⚠️ | `CHECK` permite, transição não usada |
-| 5.26 Reabrir `FINALIZADO` | ⚠️ | implementado, regra não documentada |
-| 5.27 Fallback não transacional | ⚠️ | `errTxUnavailable` ainda existe |
+| 5.25 Status `PRONTO` | ✅ | modelo documentado: `pronto` grava `CHAMADO`; `PRONTO` nunca é persistido (teste) |
+| 5.26 Reabrir `FINALIZADO` | ✅ | regra de negócio documentada no código: rechamar no mesmo dia reabre |
+| 5.27 Fallback não transacional | ✅ | `CreateTicket` usa `txBeginner`/`txQueries`; fallback removido |
 | 5.28 Validações de entrada | ✅ | limites de `nome`/`codigo` de loja e `start_date <= end_date` (400 com mensagem) |
 | 5.29 nginx | ✅ | `Origin` hardcoded removido; `X-Forwarded-Host` = `$host`; WebSocket preservado |
-| 5.30 `compose.local` com `ENV=production` | ⚠️ | decisão pendente |
+| 5.30 `compose.local` com `ENV=production` | ✅ | decisão: stack de validação de produção, documentado no README |
 | 5.31 `bin/api` rastreado | ✅ | não está no `git ls-files` |
 | 5.32 `admin.html`/`painel.html` | ✅ | rota `/admin` e HTML embutido removidos (UI Next cobre tudo) |
 | 5.33 Watchtower | ✅ | restrito por label (api/web) + janela diária 03:00; sem `INCLUDE_STOPPED` |
@@ -151,10 +151,9 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 1. **5.7** SSE multi-instância (Redis pub/sub ou sticky sessions) — único item de arquitetura aberto.
-2. **5.8** eliminar o N+1 restante em `ListMinhasPracasOperacionais`.
-3. **5.16/5.25/5.26/5.27/5.30** decisões de produto e remoção do fallback não transacional.
-4. **5.19/5.20/5.21** OpenAPI, E2E (Playwright) e load test (k6).
-5. **5.17 (evolução)** dashboard Grafana e alertas sobre `/metrics`.
+2. **5.20** testes E2E (Playwright): login → dashboard → operar praça → painel SSE → histórico.
+3. **5.21** load test (k6): 100 VUs por 5 min em API + SSE.
+4. **5.17 (evolução)** dashboard Grafana e alertas sobre `/metrics`.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -195,6 +194,27 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **`CallTicketForPraca` sem `sequencia`** ([`internal/handler/ticket.go`](../internal/handler/ticket.go)): o INSERT de ticket criado pelo fluxo "chamar" não preenchia `sequencia`, que é `NOT NULL` desde a migration `000012`. Resultado: `500` com `null value in column "sequencia"` no primeiro "chamar" de um número novo. Agora a sequência é calculada dentro da transação sob o mesmo `pg_advisory_xact_lock` por loja+dia usado em `CreateTicket`. Teste de integração de cancelamento também passou a preencher a coluna.
 - **`X-Forwarded-Host` sem porta** (ver seção 2.9): quebrava o login via Server Actions.
 - **Histórico de chamadas vazio à noite** ([`web/src/lib/date.ts`](../web/src/lib/date.ts)): o painel de operação inicializava `start_date`/`end_date` com `new Date().toISOString()`, que é UTC. Entre 21:00 e 00:00 em `America/Sao_Paulo` o navegador já aponta para o dia seguinte, enquanto `data_referencia` dos tickets é o dia local — a consulta voltava `[]`. Agora as datas usam `todayInOperationTimezone()` (mesmo fuso do `APP_TIMEZONE`) e `formatDateOnly()` evita o deslocamento de um dia ao exibir `YYYY-MM-DD`.
+
+### 2.11 Sessão 2026-11-28 (continuação) — fechamento do Sprint C e OpenAPI
+
+#### 5.8 N+1 de autorização ✅
+- [`internal/auth/authorization.go`](../internal/auth/authorization.go): `PracaAccessBatch` + `LoadPracaAccessBatch` carregam usuário e permissões uma vez; `Evaluate` aplica a mesma política de `CanOperarPraca` (que agora delega para o batch) com lojas/empresas memorizadas por ID.
+- [`internal/handler/praca.go`](../internal/handler/praca.go): `ListMinhasPracasOperacionais` passou de ~5 queries por praça para 1 (usuário) + 1 (permissões) + 1 por loja distinta.
+- Teste: [`internal/handler/praca_operacional_batch_test.go`](../internal/handler/praca_operacional_batch_test.go) prova a contagem de queries.
+
+#### 5.27 Fallback não transacional ✅
+- `CreateTicket` usa `txBeginner`/`txQueries` (mesmo protocolo de `withTicketTx`); o caminho sem transação e `generateNextSenha` foram removidos.
+- `ticketTxQuerier` ganhou `AcquireSenhaGenerationLock`, `GetNextSenhaNumberTyped`, `CreateTicket` e `CreateTicketPraca`; a query `AcquireSenhaGenerationLock` foi adicionada a [`queries/ticket.sql`](../queries/ticket.sql).
+
+#### 5.16 / 5.25 / 5.26 / 5.30 Decisões ✅
+- **5.16**: `AuthorizeLojaRead` valida apenas escopo/empresa; atividade é exigida em `AuthorizePainelRead`, `CanOperarPraca` e handlers de escrita. Teste em [`internal/auth/authorization_activity_test.go`](../internal/auth/authorization_activity_test.go).
+- **5.25**: `pronto` grava `CHAMADO` (com `pronto_em`/`chamado_em`); `PRONTO` permanece no `CHECK` por compatibilidade e nunca é persistido. Teste em [`internal/handler/ticket_state_model_test.go`](../internal/handler/ticket_state_model_test.go).
+- **5.26**: rechamar ticket `FINALIZADO` no mesmo dia reabre o ticket — regra documentada no código.
+- **5.30**: `docker-compose.local.yml` é o stack de validação de produção (`ENV=production`, imagens finais); documentado no cabeçalho do compose e no README.
+
+#### 5.19 OpenAPI ✅
+- [`api/openapi.yaml`](../api/openapi.yaml) cobre auth, lojas, praças, tickets, operação, painel e ops; embutido via [`api/api.go`](../api/api.go) e servido em `GET /openapi.yaml`.
+- `GET /docs` ([`internal/handler/docs.go`](../internal/handler/docs.go)) lista os endpoints sem CDN (compatível com a CSP). Ambos roteados no nginx.
 
 #### 5.32/5.33/5.34 Limpeza ✅
 - Removidos `internal/handler/admin_page.go`, `static/admin.html`, `static/painel.html` e a rota `/admin` (`/admin` → 404). Teste de regressão em [`internal/handler/legacy_routes_test.go`](../internal/handler/legacy_routes_test.go).
@@ -449,30 +469,30 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 
 ### Sprint B — Arquitetura
 6. ~~5.6 Redis (decisão)~~ ✅ (removido)
-7. 5.7 SSE multi-instância ❌
-8. 5.8 N+1 ⚠️ (falta `ListMinhasPracasOperacionais`)
+7. 5.7 SSE multi-instância ❌ (único item de arquitetura aberto)
+8. ~~5.8 N+1~~ ✅ (`PracaAccessBatch`)
 9. ~~5.9 papéis fixos~~ ✅
 10. ~~5.10/5.11 usuários~~ ✅
 
-### Sprint C — Robustez (concluído, exceto decisões)
+### Sprint C — Robustez (concluído)
 11. ~~5.12 proxy.ts~~ ✅
 12. ~~5.13 EXISTS~~ ✅
 13. ~~5.14 payload~~ ✅
 14. ~~5.15 CORS~~ ✅
-15. 5.16 loja inativa ⚠️ (decisão)
+15. ~~5.16 loja inativa~~ ✅ (decisão + teste)
 16. ~~5.22 sequência~~ ✅
 17. ~~5.23 total tickets~~ ✅
 18. ~~5.24 SSE re-auth~~ ✅
-19. 5.25/5.26 estados ⚠️ (decisão)
-20. 5.27 fallback ⚠️
+19. ~~5.25/5.26 estados~~ ✅ (documentado + teste)
+20. ~~5.27 fallback~~ ✅
 21. ~~5.28 validações~~ ✅
 22. ~~5.29 nginx~~ ✅
-23. ~~5.30/5.31/5.32/5.33/5.34 limpeza~~ ✅ (5.30 segue como decisão)
+23. ~~5.30/5.31/5.32/5.33/5.34 limpeza~~ ✅
 
 ### Sprint D — Observabilidade e qualidade (parcial)
 24. ~~5.17 métricas~~ ✅
 25. ~~5.18 auditoria~~ ✅
-26. 5.19 OpenAPI ❌
+26. ~~5.19 OpenAPI~~ ✅
 27. 5.20 E2E ❌
 28. 5.21 load test ❌
 
@@ -519,12 +539,13 @@ curl -sk -b /tmp/cj.txt -o /dev/null -w "%{http_code}\n" https://localhost:8443/
 3. ~~`CreateUsuario`: qual papel padrão?~~ → **`PAINEL`** quando não informado.
 4. ~~Watchtower: manter, restringir ou remover?~~ → **restringir**: apenas `api`/`web` (label), janela diária 03:00, sem containers parados.
 5. ~~`admin.html`/`painel.html`: manter ou remover?~~ → **removidos**; a UI Next cobre login, dashboard, operação e painel.
+6. ~~`PRONTO`: remover do modelo ou implementar a transição?~~ → **manter no `CHECK` por compatibilidade**; a ação "pronto" grava `CHAMADO` e `PRONTO` nunca é persistido.
+7. ~~Rechamar ticket `FINALIZADO` no mesmo dia?~~ → **permitido**; o ticket é reaberto (regra documentada no código).
+8. ~~`docker-compose.local.yml`: espelhar produção ou ser dev?~~ → **validação de produção** (`ENV=production`, imagens finais), documentado no README.
+9. ~~`AuthorizeLojaRead`: validar `loja.Ativo` dentro do método?~~ → **não**; escopo puro, atividade exigida nos fluxos que precisam de loja ativa.
 
 ### Em aberto
-6. `PRONTO`: remover do modelo ou implementar a transição `PENDENTE → PRONTO → CHAMADO`?
-7. Rechamar ticket `FINALIZADO` no mesmo dia: permitido? (hoje o código reabre o ticket)
-8. `docker-compose.local.yml`: espelhar produção (`ENV=production`) ou ser dev?
-9. `AuthorizeLojaRead`: validar `loja.Ativo` dentro do método ou manter a validação nos fluxos que exigem loja ativa?
+10. SSE multi-instância (5.7): Redis pub/sub por loja ou sticky sessions no nginx?
 
 ---
 

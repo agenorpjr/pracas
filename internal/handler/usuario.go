@@ -478,6 +478,13 @@ func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
+
+	updatedID := updated.ID
+	h.recordAuditFromRequest(r, "usuario.atualizar", "usuario", &updatedID, map[string]any{
+		"email": updated.Email,
+		"ativo": updated.Ativo,
+	})
+
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(toUsuarioResponse(updated)); err != nil {
 		log.Error().Err(err).Msg("Failed to encode updated usuario")
@@ -658,6 +665,12 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
+
+	usuarioID := usuario.ID
+	h.recordAuditFromRequest(r, "usuario.criar", "usuario", &usuarioID, map[string]any{
+		"email": usuario.Email,
+		"papel": req.Papel,
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)

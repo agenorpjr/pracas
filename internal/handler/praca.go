@@ -267,6 +267,12 @@ func (h *Handler) CreatePraca(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pracaID := praca.ID
+	h.recordAuditFromRequest(r, "praca.criar", "praca", &pracaID, map[string]any{
+		"nome":    praca.Nome,
+		"loja_id": praca.LojaID.String(),
+	})
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(toPracaResponse(praca))
@@ -574,6 +580,11 @@ func (h *Handler) DeletePraca(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to delete praca", http.StatusInternalServerError)
 		return
 	}
+
+	h.recordAuditFromRequest(r, "praca.desativar", "praca", &pracaID, map[string]any{
+		"nome":    praca.Nome,
+		"loja_id": praca.LojaID.String(),
+	})
 
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -19,6 +19,9 @@ type Config struct {
 	// Timezone define o fuso usado para a data de referência dos tickets.
 	// Sem isso, o "dia" virava às 21:00 em America/Sao_Paulo (00:00 UTC).
 	Timezone string
+	// MetricsToken, quando definido, exige Authorization: Bearer <token> em
+	// /metrics. Vazio expõe as métricas sem autenticação (dev).
+	MetricsToken string
 }
 
 func Load() *Config {
@@ -30,6 +33,7 @@ func Load() *Config {
 		JWTSecret:          getEnv("JWT_SECRET", ""),
 		CORSAllowedOrigins: getEnv("CORS_ALLOWED_ORIGINS", ""),
 		Timezone:           getEnv("APP_TIMEZONE", "America/Sao_Paulo"),
+		MetricsToken:       getEnv("METRICS_TOKEN", ""),
 	}
 }
 

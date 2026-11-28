@@ -4,8 +4,10 @@ import (
 	"context"
 	"time"
 
+	"chamada-pracas/internal/audit"
 	"chamada-pracas/internal/auth"
 	"chamada-pracas/internal/events"
+	"chamada-pracas/internal/metrics"
 	"chamada-pracas/internal/querier"
 	"chamada-pracas/internal/ratelimit"
 
@@ -27,6 +29,9 @@ type Handler struct {
 	sseHub           *events.SSEHub
 	authSvc          *auth.AuthorizationService
 	loginRateLimiter *ratelimit.LoginRateLimiter
+	// metrics e auditRecorder são opcionais: nil em testes unitários.
+	metrics       *metrics.Metrics
+	auditRecorder audit.Recorder
 	// location define o fuso da data de referência dos tickets. Default UTC
 	// preserva o comportamento dos testes; main.go injeta o fuso da operação.
 	location *time.Location
@@ -61,6 +66,7 @@ func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool
 
 	if db != nil {
 		h.txBeginner = poolTxBeginner{pool: db}
+		h.auditRecorder = audit.NewPostgresRecorder(db)
 	}
 	if cq, ok := q.(*querier.Queries); ok {
 		h.txQueries = sqlcTxFactory{q: cq}
@@ -87,6 +93,21 @@ func (h *Handler) today() pgtype.Date {
 		Time:  time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc),
 		Valid: true,
 	}
+}
+
+// SetMetrics injeta o coletor de métricas Prometheus (5.17).
+func (h *Handler) SetMetrics(m *metrics.Metrics) {
+	h.metrics = m
+}
+
+// Metrics retorna o coletor de métricas (pode ser nil em testes).
+func (h *Handler) Metrics() *metrics.Metrics {
+	return h.metrics
+}
+
+// SetAuditRecorder injeta o gravador de auditoria (5.18).
+func (h *Handler) SetAuditRecorder(r audit.Recorder) {
+	h.auditRecorder = r
 }
 
 // GetEventHub retorna o hub de eventos

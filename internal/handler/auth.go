@@ -172,6 +172,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	if len(usuarios) == 0 {
 		log.Debug().Str("email", req.Email).Msg("User not found")
 		h.loginRateLimiter.RecordFailure(email)
+		h.recordAudit(r.Context(), uuid.Nil, nil, getClientIP(r), "login_falha", "usuario", nil,
+			map[string]any{"email": email, "motivo": "usuario_inexistente"})
 		writeError(w, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
@@ -188,6 +190,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		if usuario == nil {
 			log.Debug().Str("email", req.Email).Str("empresa_codigo", req.EmpresaCodigo).Msg("User not found for empresa_codigo")
 			h.loginRateLimiter.RecordFailure(email)
+			h.recordAudit(r.Context(), uuid.Nil, nil, getClientIP(r), "login_falha", "usuario", nil,
+				map[string]any{"email": email, "motivo": "empresa_codigo_invalido"})
 			writeError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
@@ -205,12 +209,18 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	if err := bcrypt.CompareHashAndPassword([]byte(usuario.SenhaHash), []byte(req.Senha)); err != nil {
 		log.Debug().Str("email", req.Email).Msg("Invalid password")
 		h.loginRateLimiter.RecordFailure(email)
+		usuarioID := usuario.ID
+		h.recordAudit(r.Context(), usuario.EmpresaID, &usuarioID, getClientIP(r), "login_falha", "usuario", &usuarioID,
+			map[string]any{"email": email, "motivo": "senha_invalida"})
 		writeError(w, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 
 	if !usuario.Ativo {
 		h.loginRateLimiter.RecordFailure(email)
+		usuarioID := usuario.ID
+		h.recordAudit(r.Context(), usuario.EmpresaID, &usuarioID, getClientIP(r), "login_falha", "usuario", &usuarioID,
+			map[string]any{"email": email, "motivo": "usuario_inativo"})
 		writeError(w, http.StatusUnauthorized, "User is inactive")
 		return
 	}
@@ -289,6 +299,10 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 	// Success - clear any lockout
 	h.loginRateLimiter.RecordSuccess(email)
+
+	usuarioID := usuario.ID
+	h.recordAudit(r.Context(), usuario.EmpresaID, &usuarioID, clientIPForSession, "login", "usuario", &usuarioID,
+		map[string]any{"email": usuario.Email})
 
 	// Detect HTTPS
 	isHTTPS := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
@@ -506,6 +520,8 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 				Jti:            refreshClaims.JTI,
 				RevogadaMotivo: pgtype.Text{String: "logout", Valid: true},
 			})
+			usuarioID := refreshClaims.UsuarioID
+			h.recordAudit(r.Context(), uuid.Nil, &usuarioID, getClientIP(r), "logout", "usuario", &usuarioID, nil)
 		}
 	}
 

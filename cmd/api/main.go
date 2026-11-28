@@ -17,6 +17,7 @@ import (
 	"chamada-pracas/internal/config"
 	"chamada-pracas/internal/db"
 	"chamada-pracas/internal/handler"
+	"chamada-pracas/internal/metrics"
 	"chamada-pracas/internal/middleware"
 	"chamada-pracas/internal/querier"
 )
@@ -65,12 +66,17 @@ func main() {
 	h := handler.NewHandler(q, jwtManager, database.Pool)
 	h.SetLocation(cfg.Location())
 
+	// Métricas Prometheus (5.17)
+	metricsCollector := metrics.New()
+	h.SetMetrics(metricsCollector)
+
 	// Create router
 	r := chi.NewRouter()
 
 	// Middleware
 	r.Use(middleware.Recovery)
 	r.Use(middleware.Logging)
+	r.Use(metricsCollector.Middleware)
 	r.Use(middleware.CORS(middleware.NewCORSConfig(cfg.CORSAllowedOrigins, cfg.IsDevelopment())))
 	r.Use(middleware.SecurityHeaders(!cfg.IsDevelopment()))
 
@@ -78,13 +84,16 @@ func main() {
 	r.Get("/health", h.Health)
 	r.Get("/ready", h.Ready)
 
+	// Métricas Prometheus (5.17). Protegido por METRICS_TOKEN quando definido.
+	r.Get("/metrics", metricsHandler(cfg.MetricsToken, metricsCollector.Handler()))
+
 	// Public routes
 	r.Post("/api/v1/auth/login", h.Login)
 	r.Post("/api/v1/auth/refresh", h.Refresh)
 	r.Post("/api/v1/auth/logout", h.Logout)
 
-	// Admin page (no auth required - login page)
-	h.RegisterAdminRoutes(r)
+	// A UI administrativa é servida pelo Next.js; as rotas /admin e o HTML
+	// embutido legado foram removidos (5.32).
 
 	// Protected routes
 	r.Group(func(r chi.Router) {
@@ -210,4 +219,18 @@ func main() {
 	}
 
 	log.Info().Msg("Server exited properly")
+}
+
+// metricsHandler aplica autenticação bearer opcional ao endpoint /metrics.
+func metricsHandler(token string, next http.Handler) http.HandlerFunc {
+	if token == "" {
+		return next.ServeHTTP
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	}
 }

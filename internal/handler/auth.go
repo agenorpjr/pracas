@@ -554,6 +554,7 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		response.Nome = usuario.Nome
 		response.Email = usuario.Email
+		response.IsPlatformAdmin = usuario.IsPlatformAdmin
 	}
 
 	w.Header().Set("Content-Type", "application/json")

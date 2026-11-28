@@ -117,7 +117,11 @@ type Querier interface {
 	RemovePermissaoFromPapel(ctx context.Context, arg RemovePermissaoFromPapelParams) error
 	RevogarSessao(ctx context.Context, arg RevogarSessaoParams) error
 	RevogarTodasSessoesUsuario(ctx context.Context, usuarioID uuid.UUID) error
+	// Liga/desliga o flag de super-admin de plataforma (cross-tenant).
+	SetPlatformAdmin(ctx context.Context, arg SetPlatformAdminParams) error
 	UpdateEmpresa(ctx context.Context, arg UpdateEmpresaParams) (UpdateEmpresaRow, error)
+	// Ativa/desativa uma empresa (soft state) pelo super-admin de plataforma.
+	UpdateEmpresaAtivo(ctx context.Context, arg UpdateEmpresaAtivoParams) (UpdateEmpresaAtivoRow, error)
 	UpdateLoja(ctx context.Context, arg UpdateLojaParams) (Loja, error)
 	UpdatePapel(ctx context.Context, arg UpdatePapelParams) (Papei, error)
 	UpdatePraca(ctx context.Context, arg UpdatePracaParams) (Praca, error)

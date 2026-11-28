@@ -113,15 +113,16 @@ type TicketPraca struct {
 }
 
 type Usuario struct {
-	ID           uuid.UUID   `json:"id"`
-	EmpresaID    uuid.UUID   `json:"empresa_id"`
-	LojaID       pgtype.UUID `json:"loja_id"`
-	Nome         string      `json:"nome"`
-	Email        string      `json:"email"`
-	SenhaHash    string      `json:"senha_hash"`
-	Ativo        bool        `json:"ativo"`
-	CriadoEm     time.Time   `json:"criado_em"`
-	AtualizadoEm time.Time   `json:"atualizado_em"`
+	ID              uuid.UUID   `json:"id"`
+	EmpresaID       uuid.UUID   `json:"empresa_id"`
+	LojaID          pgtype.UUID `json:"loja_id"`
+	Nome            string      `json:"nome"`
+	Email           string      `json:"email"`
+	SenhaHash       string      `json:"senha_hash"`
+	Ativo           bool        `json:"ativo"`
+	CriadoEm        time.Time   `json:"criado_em"`
+	AtualizadoEm    time.Time   `json:"atualizado_em"`
+	IsPlatformAdmin bool        `json:"is_platform_admin"`
 }
 
 type UsuarioPapei struct {

@@ -210,6 +210,12 @@ func (m *mockPracaQuerier) ListEmpresas(ctx context.Context, arg querier.ListEmp
 func (m *mockPracaQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.UpdateEmpresaRow, error) {
 	return querier.UpdateEmpresaRow{}, nil
 }
+func (m *mockPracaQuerier) UpdateEmpresaAtivo(ctx context.Context, arg querier.UpdateEmpresaAtivoParams) (querier.UpdateEmpresaAtivoRow, error) {
+	return querier.UpdateEmpresaAtivoRow{}, nil
+}
+func (m *mockPracaQuerier) SetPlatformAdmin(ctx context.Context, arg querier.SetPlatformAdminParams) error {
+	return nil
+}
 func (m *mockPracaQuerier) DeleteEmpresa(ctx context.Context, id uuid.UUID) error { return nil }
 func (m *mockPracaQuerier) GetUsuariosByEmail(ctx context.Context, lower string) ([]querier.GetUsuariosByEmailRow, error) {
 	return nil, nil

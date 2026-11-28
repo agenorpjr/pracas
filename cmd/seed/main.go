@@ -132,6 +132,11 @@ func main() {
 	if err := q.UpdateUsuarioSenha(ctx, querier.UpdateUsuarioSenhaParams{ID: usuario.ID, EmpresaID: empresa.ID, SenhaHash: string(passwordHash)}); err != nil {
 		log.Fatalf("Failed to set demo admin password: %v", err)
 	}
+	// O admin demo também é super-admin de plataforma, para que o fluxo de
+	// criação de empresas (área /plataforma) funcione no ambiente de dev.
+	if err := q.SetPlatformAdmin(ctx, querier.SetPlatformAdminParams{ID: usuario.ID, IsPlatformAdmin: true}); err != nil {
+		log.Fatalf("Failed to mark demo admin as platform admin: %v", err)
+	}
 	if err := q.AddPapelGlobalToUsuario(ctx, querier.AddPapelGlobalToUsuarioParams{
 		UsuarioID: usuario.ID,
 		PapelID:   papel.ID,

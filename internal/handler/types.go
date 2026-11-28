@@ -5,26 +5,28 @@ import (
 )
 
 type UsuarioResponse struct {
-	ID           uuid.UUID  `json:"id"`
-	EmpresaID    uuid.UUID  `json:"empresa_id"`
-	LojaID       *uuid.UUID `json:"loja_id,omitempty"`
-	Nome         string     `json:"nome"`
-	Email        string     `json:"email"`
-	Ativo        bool       `json:"ativo"`
-	CriadoEm     string     `json:"criado_em"`
-	AtualizadoEm string     `json:"atualizado_em"`
-	Papeis       []string   `json:"papeis,omitempty"`
-	Permissoes   []string   `json:"permissoes,omitempty"`
+	ID              uuid.UUID  `json:"id"`
+	EmpresaID       uuid.UUID  `json:"empresa_id"`
+	LojaID          *uuid.UUID `json:"loja_id,omitempty"`
+	Nome            string     `json:"nome"`
+	Email           string     `json:"email"`
+	Ativo           bool       `json:"ativo"`
+	IsPlatformAdmin bool       `json:"is_platform_admin"`
+	CriadoEm        string     `json:"criado_em"`
+	AtualizadoEm    string     `json:"atualizado_em"`
+	Papeis          []string   `json:"papeis,omitempty"`
+	Permissoes      []string   `json:"permissoes,omitempty"`
 }
 
 type MeResponse struct {
-	ID         uuid.UUID  `json:"id"`
-	EmpresaID  uuid.UUID  `json:"empresa_id"`
-	LojaID     *uuid.UUID `json:"loja_id,omitempty"`
-	Nome       string     `json:"nome"`
-	Email      string     `json:"email"`
-	Papeis     []string   `json:"papeis"`
-	Permissoes []string   `json:"permissoes"`
+	ID              uuid.UUID  `json:"id"`
+	EmpresaID       uuid.UUID  `json:"empresa_id"`
+	LojaID          *uuid.UUID `json:"loja_id,omitempty"`
+	Nome            string     `json:"nome"`
+	Email           string     `json:"email"`
+	Papeis          []string   `json:"papeis"`
+	Permissoes      []string   `json:"permissoes"`
+	IsPlatformAdmin bool       `json:"is_platform_admin"`
 }
 
 type EmpresaResponse struct {
@@ -34,6 +36,13 @@ type EmpresaResponse struct {
 	Ativo        bool      `json:"ativo"`
 	CriadoEm     string    `json:"criado_em"`
 	AtualizadoEm string    `json:"atualizado_em"`
+}
+
+// EmpresaComAdminResponse é retornado ao criar uma empresa junto do seu
+// primeiro administrador (fluxo do super-admin de plataforma).
+type EmpresaComAdminResponse struct {
+	Empresa EmpresaResponse `json:"empresa"`
+	Admin   UsuarioResponse `json:"admin"`
 }
 
 type LojaResponse struct {

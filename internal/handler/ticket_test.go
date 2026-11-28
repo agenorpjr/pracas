@@ -557,6 +557,12 @@ func (m *mockTicketQuerier) ListEmpresas(ctx context.Context, arg querier.ListEm
 func (m *mockTicketQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.UpdateEmpresaRow, error) {
 	return querier.UpdateEmpresaRow{}, nil
 }
+func (m *mockTicketQuerier) UpdateEmpresaAtivo(ctx context.Context, arg querier.UpdateEmpresaAtivoParams) (querier.UpdateEmpresaAtivoRow, error) {
+	return querier.UpdateEmpresaAtivoRow{}, nil
+}
+func (m *mockTicketQuerier) SetPlatformAdmin(ctx context.Context, arg querier.SetPlatformAdminParams) error {
+	return nil
+}
 func (m *mockTicketQuerier) DeleteEmpresa(ctx context.Context, id uuid.UUID) error { return nil }
 func (m *mockTicketQuerier) GetUsuariosByEmail(ctx context.Context, lower string) ([]querier.GetUsuariosByEmailRow, error) {
 	return nil, nil

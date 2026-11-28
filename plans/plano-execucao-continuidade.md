@@ -3,7 +3,7 @@
 > Documento de handoff para uma nova sessão de execução.
 > Leia inteiro antes de alterar código. O projeto **já está em produção**; todo trabalho deve ser feito e validado no **ambiente de desenvolvimento** (`docker-compose.dev.yml`).
 >
-> **Última atualização:** 2026-11-28 — Sprints A/B/C concluídos; Sprint D concluído (métricas, auditoria, OpenAPI, E2E, load test, observabilidade); 5.7 (SSE multi-instância) concluído. **Backlog fechado.** Status consolidado na seção 2.8.
+> **Última atualização:** 2026-11-28 — Sprints A/B/C concluídos; Sprint D concluído (métricas, auditoria, OpenAPI, E2E, load test, observabilidade); 5.7 (SSE multi-instância) concluído. **Backlog fechado.** Em seguida, adicionada a área de **super-admin de plataforma** (seção 2.16). Status consolidado na seção 2.8.
 
 ---
 
@@ -262,6 +262,20 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - [`observability/grafana/dashboards/chamada-pracas.json`](../observability/grafana/dashboards/chamada-pracas.json): dashboard provisionado (RPS por status, p50/p95/p99, taxa 5xx, clientes SSE, eventos SSE/s, tickets/s, goroutines, memória).
 - [`observability/docker-compose.observability.yml`](../observability/docker-compose.observability.yml): overlay com Prometheus (`:9090`) e Grafana (`:3001`, admin/admin).
 - Validado no stack de dev: target `chamada-pracas-api` **UP**, 4 regras carregadas, dashboard provisionado e métricas consultáveis. Documentado em [`observability/README.md`](../observability/README.md).
+
+### 2.16 Sessão 2026-11-28 (continuação) — Super-admin de plataforma
+
+#### Super-admin de plataforma (cross-tenant) ✅
+- **Modelo**: flag `usuarios.is_platform_admin` (migration `000015`). O super-admin cria empresas e o admin de cada empresa; o admin da empresa gerencia lojas/praças/usuários no `/dashboard`.
+- **Autorização**: `AuthorizePlatformAdmin` ([`internal/auth/authorization.go`](../internal/auth/authorization.go)) — único perfil autorizado a criar/listar/ativar empresas. `CreateEmpresa`/`ListEmpresas` deixaram de exigir `empresa.gerenciar` de tenant.
+- **Endpoint atômico**: `POST /api/v1/empresas/com-admin` ([`internal/handler/empresa.go`](../internal/handler/empresa.go)) cria empresa + admin (papel ADMIN global) em uma transação. `PATCH /api/v1/empresas/{id}` ativa/desativa.
+- **Me**: `is_platform_admin` exposto em `/api/v1/me` e no login.
+- **Seed**: o admin demo é marcado como super-admin.
+- **Frontend**: área [`/plataforma`](../web/src/app/plataforma/page.tsx) com lista de empresas, cards de resumo, criação (empresa + admin) e ativação/desativação; item "Plataforma" no [`SidebarNav`](../web/src/components/dashboard/SidebarNav.tsx) visível só para super-admin.
+- **Correções encontradas**:
+  - `isValidCNPJ` usava backreference `\1` (não suportado pelo RE2) e estourava em runtime; trocado por comparação direta + teste [`empresa_cnpj_test.go`](../internal/handler/empresa_cnpj_test.go).
+  - A função do trigger `create_empresa_fixed_roles` em alguns ambientes criava só OPERADOR/PAINEL; migration `000016` recria com ADMIN + backfill.
+- **Testes**: `TestAuthorizePlatformAdmin` (auth) e E2E [`e2e/tests/plataforma.spec.ts`](../e2e/tests/plataforma.spec.ts) (super-admin cria empresa+admin pela UI).
 
 ---
 

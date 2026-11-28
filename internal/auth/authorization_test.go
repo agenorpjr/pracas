@@ -149,6 +149,12 @@ func (m *mockAuthorizationQuerier) ListEmpresas(ctx context.Context, arg querier
 func (m *mockAuthorizationQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.UpdateEmpresaRow, error) {
 	return querier.UpdateEmpresaRow{}, nil
 }
+func (m *mockAuthorizationQuerier) UpdateEmpresaAtivo(ctx context.Context, arg querier.UpdateEmpresaAtivoParams) (querier.UpdateEmpresaAtivoRow, error) {
+	return querier.UpdateEmpresaAtivoRow{}, nil
+}
+func (m *mockAuthorizationQuerier) SetPlatformAdmin(ctx context.Context, arg querier.SetPlatformAdminParams) error {
+	return nil
+}
 func (m *mockAuthorizationQuerier) DeleteEmpresa(ctx context.Context, id uuid.UUID) error { return nil }
 func (m *mockAuthorizationQuerier) GetUsuariosByEmail(ctx context.Context, lower string) ([]querier.GetUsuariosByEmailRow, error) {
 	return nil, nil

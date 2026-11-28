@@ -122,12 +122,13 @@ func main() {
 		// Me endpoint
 		r.Get("/api/v1/me", h.Me)
 
-		// Empresa routes (require empresa.gerenciar)
-		r.Group(func(r chi.Router) {
-			r.Use(auth.RequirePermissao("empresa.gerenciar"))
-			r.Post("/api/v1/empresas", h.CreateEmpresa)
-			r.Get("/api/v1/empresas", h.ListEmpresas)
-		})
+		// Empresa (plataforma) — super-admin cross-tenant. A autorização é
+		// feita no handler (AuthorizePlatformAdmin), não por permissão de
+		// tenant, para que o super-admin não precise de papel em cada empresa.
+		r.Post("/api/v1/empresas", h.CreateEmpresa)
+		r.Get("/api/v1/empresas", h.ListEmpresas)
+		r.Post("/api/v1/empresas/com-admin", h.CreateEmpresaComAdmin)
+		r.Patch("/api/v1/empresas/{empresa_id}", h.UpdateEmpresaAtivo)
 
 		// Loja routes (require loja.gerenciar)
 		r.Group(func(r chi.Router) {

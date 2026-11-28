@@ -11,6 +11,7 @@ export interface UsuarioResponse {
   nome: string
   email: string
   ativo: boolean
+  is_platform_admin: boolean
   criado_em: string
   atualizado_em: string
   papeis: string[]
@@ -36,6 +37,7 @@ export interface MeResponse {
   permissoes: string[]
   nome?: string
   email?: string
+  is_platform_admin: boolean
 }
 
 export interface AuthError {

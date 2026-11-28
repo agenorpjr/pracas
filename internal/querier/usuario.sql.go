@@ -16,7 +16,7 @@ import (
 const createUsuario = `-- name: CreateUsuario :one
 INSERT INTO usuarios (empresa_id, loja_id, nome, email, senha_hash)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em
+RETURNING id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em, is_platform_admin
 `
 
 type CreateUsuarioParams struct {
@@ -46,6 +46,7 @@ func (q *Queries) CreateUsuario(ctx context.Context, arg CreateUsuarioParams) (U
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
+		&i.IsPlatformAdmin,
 	)
 	return i, err
 }
@@ -66,7 +67,7 @@ func (q *Queries) DeleteUsuario(ctx context.Context, arg DeleteUsuarioParams) er
 }
 
 const getUsuario = `-- name: GetUsuario :one
-SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em
+SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em, is_platform_admin
 FROM usuarios
 WHERE id = $1
 `
@@ -84,12 +85,13 @@ func (q *Queries) GetUsuario(ctx context.Context, id uuid.UUID) (Usuario, error)
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
+		&i.IsPlatformAdmin,
 	)
 	return i, err
 }
 
 const getUsuarioByEmail = `-- name: GetUsuarioByEmail :one
-SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em
+SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em, is_platform_admin
 FROM usuarios
 WHERE email = $1 AND empresa_id = $2
 `
@@ -112,12 +114,13 @@ func (q *Queries) GetUsuarioByEmail(ctx context.Context, arg GetUsuarioByEmailPa
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
+		&i.IsPlatformAdmin,
 	)
 	return i, err
 }
 
 const getUsuarioByEmailOnly = `-- name: GetUsuarioByEmailOnly :one
-SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em
+SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em, is_platform_admin
 FROM usuarios
 WHERE email = $1
 `
@@ -135,12 +138,13 @@ func (q *Queries) GetUsuarioByEmailOnly(ctx context.Context, email string) (Usua
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
+		&i.IsPlatformAdmin,
 	)
 	return i, err
 }
 
 const getUsuariosByEmail = `-- name: GetUsuariosByEmail :many
-SELECT u.id, u.empresa_id, u.loja_id, u.nome, u.email, u.senha_hash, u.ativo, u.criado_em, u.atualizado_em,
+SELECT u.id, u.empresa_id, u.loja_id, u.nome, u.email, u.senha_hash, u.ativo, u.criado_em, u.atualizado_em, u.is_platform_admin,
        e.codigo AS empresa_codigo
 FROM usuarios u
 JOIN empresas e ON e.id = u.empresa_id
@@ -149,16 +153,17 @@ ORDER BY u.criado_em, u.id
 `
 
 type GetUsuariosByEmailRow struct {
-	ID            uuid.UUID   `json:"id"`
-	EmpresaID     uuid.UUID   `json:"empresa_id"`
-	LojaID        pgtype.UUID `json:"loja_id"`
-	Nome          string      `json:"nome"`
-	Email         string      `json:"email"`
-	SenhaHash     string      `json:"senha_hash"`
-	Ativo         bool        `json:"ativo"`
-	CriadoEm      time.Time   `json:"criado_em"`
-	AtualizadoEm  time.Time   `json:"atualizado_em"`
-	EmpresaCodigo string      `json:"empresa_codigo"`
+	ID              uuid.UUID   `json:"id"`
+	EmpresaID       uuid.UUID   `json:"empresa_id"`
+	LojaID          pgtype.UUID `json:"loja_id"`
+	Nome            string      `json:"nome"`
+	Email           string      `json:"email"`
+	SenhaHash       string      `json:"senha_hash"`
+	Ativo           bool        `json:"ativo"`
+	CriadoEm        time.Time   `json:"criado_em"`
+	AtualizadoEm    time.Time   `json:"atualizado_em"`
+	IsPlatformAdmin bool        `json:"is_platform_admin"`
+	EmpresaCodigo   string      `json:"empresa_codigo"`
 }
 
 // Login multi-tenant: retorna todos os usuários com o e-mail (case-insensitive)
@@ -182,6 +187,7 @@ func (q *Queries) GetUsuariosByEmail(ctx context.Context, lower string) ([]GetUs
 			&i.Ativo,
 			&i.CriadoEm,
 			&i.AtualizadoEm,
+			&i.IsPlatformAdmin,
 			&i.EmpresaCodigo,
 		); err != nil {
 			return nil, err
@@ -195,7 +201,7 @@ func (q *Queries) GetUsuariosByEmail(ctx context.Context, lower string) ([]GetUs
 }
 
 const listUsuarios = `-- name: ListUsuarios :many
-SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em
+SELECT id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em, is_platform_admin
 FROM usuarios
 WHERE empresa_id = $1
 ORDER BY nome
@@ -227,6 +233,7 @@ func (q *Queries) ListUsuarios(ctx context.Context, arg ListUsuariosParams) ([]U
 			&i.Ativo,
 			&i.CriadoEm,
 			&i.AtualizadoEm,
+			&i.IsPlatformAdmin,
 		); err != nil {
 			return nil, err
 		}
@@ -238,11 +245,28 @@ func (q *Queries) ListUsuarios(ctx context.Context, arg ListUsuariosParams) ([]U
 	return items, nil
 }
 
+const setPlatformAdmin = `-- name: SetPlatformAdmin :exec
+UPDATE usuarios
+SET is_platform_admin = $2, atualizado_em = NOW()
+WHERE id = $1
+`
+
+type SetPlatformAdminParams struct {
+	ID              uuid.UUID `json:"id"`
+	IsPlatformAdmin bool      `json:"is_platform_admin"`
+}
+
+// Liga/desliga o flag de super-admin de plataforma (cross-tenant).
+func (q *Queries) SetPlatformAdmin(ctx context.Context, arg SetPlatformAdminParams) error {
+	_, err := q.db.Exec(ctx, setPlatformAdmin, arg.ID, arg.IsPlatformAdmin)
+	return err
+}
+
 const updateUsuario = `-- name: UpdateUsuario :one
 UPDATE usuarios
 SET loja_id = $3, nome = $4, email = $5, ativo = $6, atualizado_em = NOW()
 WHERE id = $1 AND empresa_id = $2
-RETURNING id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em
+RETURNING id, empresa_id, loja_id, nome, email, senha_hash, ativo, criado_em, atualizado_em, is_platform_admin
 `
 
 type UpdateUsuarioParams struct {
@@ -274,6 +298,7 @@ func (q *Queries) UpdateUsuario(ctx context.Context, arg UpdateUsuarioParams) (U
 		&i.Ativo,
 		&i.CriadoEm,
 		&i.AtualizadoEm,
+		&i.IsPlatformAdmin,
 	)
 	return i, err
 }

@@ -26,6 +26,9 @@ var (
 	ErrSemPermissaoTicket = errors.New("sem permissao ticket.gerenciar")
 	ErrSemPermissaoLoja   = errors.New("sem permissao global loja.gerenciar")
 	ErrSemPermissaoPainel = errors.New("sem permissao para visualizar o painel")
+	// ErrSemPermissaoPlataforma indica que o usuário não é super-admin de
+	// plataforma (cross-tenant), exigido para criar/listar empresas.
+	ErrSemPermissaoPlataforma = errors.New("sem permissao de administrador da plataforma")
 )
 
 // Nome do papel administrativo definido pelo sistema (seed)
@@ -116,6 +119,23 @@ func (s *AuthorizationService) AuthorizeGlobalPermission(ctx context.Context, us
 	}
 	if !collectPermissionScopes(rows, permission, false).global {
 		return ErrSemPermissaoLoja
+	}
+	return nil
+}
+
+// AuthorizePlatformAdmin exige que o usuário seja super-admin de plataforma
+// (cross-tenant). É o único perfil autorizado a criar/listar empresas e o
+// admin de cada empresa. Não depende de papel por tenant.
+func (s *AuthorizationService) AuthorizePlatformAdmin(ctx context.Context, usuarioID uuid.UUID) error {
+	usuario, err := s.q.GetUsuario(ctx, usuarioID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSemPermissaoPlataforma
+		}
+		return err
+	}
+	if !usuario.Ativo || !usuario.IsPlatformAdmin {
+		return ErrSemPermissaoPlataforma
 	}
 	return nil
 }

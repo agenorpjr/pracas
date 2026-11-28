@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, Users, LogOut, Menu, X, ChevronRight, Monitor } from "lucide-react";
+import { LayoutGrid, Users, LogOut, Menu, X, ChevronRight, Building2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { logout } from "@/lib/auth/actions";
@@ -17,11 +17,17 @@ const navItems = [
   { href: "/dashboard/usuarios", label: "Usuários", icon: Users, perm: "usuario.gerenciar" },
 ];
 
+// Item exclusivo do super-admin de plataforma (cross-tenant).
+const platformItem = { href: "/plataforma", label: "Plataforma", icon: Building2, perm: "" };
+
 export function SidebarNav({ me }: SidebarNavProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const filtered = navItems.filter((item) => me.permissoes.includes(item.perm));
+  const filtered = [
+    ...(me.is_platform_admin ? [platformItem] : []),
+    ...navItems.filter((item) => me.permissoes.includes(item.perm)),
+  ];
 
   const isActive = (href: string) => {
     if (href === "/dashboard") return pathname === "/dashboard" || pathname.startsWith("/dashboard/lojas");

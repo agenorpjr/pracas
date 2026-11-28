@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 
 const PUBLIC_PATHS = ["/"]
-const PROTECTED_PREFIXES = ["/dashboard", "/operacao", "/painel", "/publico"]
+const PROTECTED_PREFIXES = ["/dashboard", "/operacao", "/painel", "/publico", "/plataforma"]
 const ACCESS_TOKEN_COOKIE = "access_token"
 
 // Next.js 16 renomeou `middleware` para `proxy`. O arquivo precisa se chamar

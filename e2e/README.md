@@ -46,3 +46,5 @@ O certificado self-signed é aceito via `ignoreHTTPSErrors: true`.
 - [`tests/flow.spec.ts`](./tests/flow.spec.ts) — setup via API (cria uma comanda
   ABERTA, pois o seed não cria tickets) e o fluxo completo na UI, validando a
   entrega do evento no painel via SSE e a presença no histórico.
+- [`tests/plataforma.spec.ts`](./tests/plataforma.spec.ts) — super-admin cria
+  uma empresa + o administrador dela pela área `/plataforma`.

@@ -92,6 +92,12 @@ func (m *mockQuerier) ListEmpresas(ctx context.Context, arg querier.ListEmpresas
 func (m *mockQuerier) UpdateEmpresa(ctx context.Context, arg querier.UpdateEmpresaParams) (querier.UpdateEmpresaRow, error) {
 	return querier.UpdateEmpresaRow{}, nil
 }
+func (m *mockQuerier) UpdateEmpresaAtivo(ctx context.Context, arg querier.UpdateEmpresaAtivoParams) (querier.UpdateEmpresaAtivoRow, error) {
+	return querier.UpdateEmpresaAtivoRow{}, nil
+}
+func (m *mockQuerier) SetPlatformAdmin(ctx context.Context, arg querier.SetPlatformAdminParams) error {
+	return nil
+}
 func (m *mockQuerier) DeleteEmpresa(ctx context.Context, id uuid.UUID) error { return nil }
 func (m *mockQuerier) CreateSessao(ctx context.Context, arg querier.CreateSessaoParams) (querier.Sesso, error) {
 	return querier.Sesso{}, nil

@@ -245,3 +245,41 @@ func (q *Queries) UpdateEmpresa(ctx context.Context, arg UpdateEmpresaParams) (U
 	)
 	return i, err
 }
+
+const updateEmpresaAtivo = `-- name: UpdateEmpresaAtivo :one
+UPDATE empresas
+SET ativo = $2, atualizado_em = NOW()
+WHERE id = $1
+RETURNING id, nome, cnpj, codigo, ativo, criado_em, atualizado_em
+`
+
+type UpdateEmpresaAtivoParams struct {
+	ID    uuid.UUID `json:"id"`
+	Ativo bool      `json:"ativo"`
+}
+
+type UpdateEmpresaAtivoRow struct {
+	ID           uuid.UUID `json:"id"`
+	Nome         string    `json:"nome"`
+	Cnpj         string    `json:"cnpj"`
+	Codigo       string    `json:"codigo"`
+	Ativo        bool      `json:"ativo"`
+	CriadoEm     time.Time `json:"criado_em"`
+	AtualizadoEm time.Time `json:"atualizado_em"`
+}
+
+// Ativa/desativa uma empresa (soft state) pelo super-admin de plataforma.
+func (q *Queries) UpdateEmpresaAtivo(ctx context.Context, arg UpdateEmpresaAtivoParams) (UpdateEmpresaAtivoRow, error) {
+	row := q.db.QueryRow(ctx, updateEmpresaAtivo, arg.ID, arg.Ativo)
+	var i UpdateEmpresaAtivoRow
+	err := row.Scan(
+		&i.ID,
+		&i.Nome,
+		&i.Cnpj,
+		&i.Codigo,
+		&i.Ativo,
+		&i.CriadoEm,
+		&i.AtualizadoEm,
+	)
+	return i, err
+}

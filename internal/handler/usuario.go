@@ -522,14 +522,15 @@ func toUsuarioResponse(u querier.Usuario) UsuarioResponse {
 	}
 
 	return UsuarioResponse{
-		ID:           u.ID,
-		EmpresaID:    u.EmpresaID,
-		LojaID:       lojaID,
-		Nome:         u.Nome,
-		Email:        u.Email,
-		Ativo:        u.Ativo,
-		CriadoEm:     u.CriadoEm.Format("2006-01-02T15:04:05Z07:00"),
-		AtualizadoEm: u.AtualizadoEm.Format("2006-01-02T15:04:05Z07:00"),
+		ID:              u.ID,
+		EmpresaID:       u.EmpresaID,
+		LojaID:          lojaID,
+		Nome:            u.Nome,
+		Email:           u.Email,
+		Ativo:           u.Ativo,
+		IsPlatformAdmin: u.IsPlatformAdmin,
+		CriadoEm:        u.CriadoEm.Format("2006-01-02T15:04:05Z07:00"),
+		AtualizadoEm:    u.AtualizadoEm.Format("2006-01-02T15:04:05Z07:00"),
 	}
 }
 

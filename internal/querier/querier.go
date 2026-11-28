@@ -53,6 +53,9 @@ type Querier interface {
 	DeleteSessoesExpiradas(ctx context.Context) error
 	DeleteUsuario(ctx context.Context, arg DeleteUsuarioParams) error
 	DeleteUsuarioPraca(ctx context.Context, arg DeleteUsuarioPracaParams) error
+	// Remove todos os vínculos de praça de um usuário (usado ao reatribuir
+	// loja/papel ou ao trocar as praças autorizadas de um operador).
+	DeleteUsuarioPracasByUsuario(ctx context.Context, usuarioID uuid.UUID) error
 	// Transição terminal guardada: só finaliza ticket ABERTO.
 	FinalizeTicket(ctx context.Context, id uuid.UUID) (FinalizeTicketRow, error)
 	// Somente tickets ABERTO aparecem no painel público. Tickets CANCELADO ou
@@ -96,6 +99,8 @@ type Querier interface {
 	// Login multi-tenant: retorna todos os usuários com o e-mail (case-insensitive)
 	// junto do código da empresa, para desambiguar quando o e-mail se repete entre tenants.
 	GetUsuariosByEmail(ctx context.Context, lower string) ([]GetUsuariosByEmailRow, error)
+	// Lista todas as empresas (inclusive inativas) para o super-admin de
+	// plataforma, que precisa enxergar o estado de ativação de cada tenant.
 	ListEmpresas(ctx context.Context, arg ListEmpresasParams) ([]ListEmpresasRow, error)
 	ListLojas(ctx context.Context, arg ListLojasParams) ([]Loja, error)
 	ListPapeis(ctx context.Context, arg ListPapeisParams) ([]Papei, error)

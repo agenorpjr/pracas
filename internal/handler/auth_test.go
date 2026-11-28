@@ -313,6 +313,9 @@ func (m *mockQuerier) CheckUsuarioPraca(ctx context.Context, arg querier.CheckUs
 func (m *mockQuerier) CreateUsuarioPraca(ctx context.Context, arg querier.CreateUsuarioPracaParams) error {
 	return nil
 }
+func (m *mockQuerier) DeleteUsuarioPracasByUsuario(ctx context.Context, usuarioID uuid.UUID) error {
+	return nil
+}
 
 func (m *mockQuerier) DeleteUsuarioPraca(ctx context.Context, arg querier.DeleteUsuarioPracaParams) error {
 	return nil

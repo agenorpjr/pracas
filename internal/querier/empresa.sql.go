@@ -154,7 +154,6 @@ func (q *Queries) GetEmpresaByCodigo(ctx context.Context, lower string) (GetEmpr
 const listEmpresas = `-- name: ListEmpresas :many
 SELECT id, nome, cnpj, codigo, ativo, criado_em, atualizado_em
 FROM empresas
-WHERE ativo = true
 ORDER BY nome
 LIMIT $1 OFFSET $2
 `
@@ -174,6 +173,8 @@ type ListEmpresasRow struct {
 	AtualizadoEm time.Time `json:"atualizado_em"`
 }
 
+// Lista todas as empresas (inclusive inativas) para o super-admin de
+// plataforma, que precisa enxergar o estado de ativação de cada tenant.
 func (q *Queries) ListEmpresas(ctx context.Context, arg ListEmpresasParams) ([]ListEmpresasRow, error) {
 	rows, err := q.db.Query(ctx, listEmpresas, arg.Limit, arg.Offset)
 	if err != nil {

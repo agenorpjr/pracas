@@ -74,6 +74,18 @@ func (q *Queries) DeleteUsuarioPraca(ctx context.Context, arg DeleteUsuarioPraca
 	return err
 }
 
+const deleteUsuarioPracasByUsuario = `-- name: DeleteUsuarioPracasByUsuario :exec
+DELETE FROM usuario_pracas
+WHERE usuario_id = $1
+`
+
+// Remove todos os vínculos de praça de um usuário (usado ao reatribuir
+// loja/papel ou ao trocar as praças autorizadas de um operador).
+func (q *Queries) DeleteUsuarioPracasByUsuario(ctx context.Context, usuarioID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUsuarioPracasByUsuario, usuarioID)
+	return err
+}
+
 const getUsuarioPraca = `-- name: GetUsuarioPraca :one
 SELECT usuario_id, praca_id, criado_em
 FROM usuario_pracas

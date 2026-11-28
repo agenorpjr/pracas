@@ -58,12 +58,13 @@ type CreatePainelViewerRequest struct {
 }
 
 type UpdateUsuarioAdminRequest struct {
-	Papel  string     `json:"papel,omitempty"`   // "OPERADOR" ou "PAINEL" — redefine o papel do usuário
-	LojaID *uuid.UUID `json:"loja_id,omitempty"` // reatribui a loja do usuário
-	Nome   string     `json:"nome"`
-	Email  string     `json:"email"`
-	Senha  string     `json:"senha,omitempty"`
-	Ativo  *bool      `json:"ativo,omitempty"`
+	Papel    string      `json:"papel,omitempty"`     // "OPERADOR" ou "PAINEL" — redefine o papel do usuário
+	LojaID   *uuid.UUID  `json:"loja_id,omitempty"`   // reatribui a loja do usuário
+	PracaIDs []uuid.UUID `json:"praca_ids,omitempty"` // praças autorizadas (OPERADOR); substitui os vínculos
+	Nome     string      `json:"nome"`
+	Email    string      `json:"email"`
+	Senha    string      `json:"senha,omitempty"`
+	Ativo    *bool       `json:"ativo,omitempty"`
 }
 
 // CreateOperador provisions a least-privilege operator scoped to one store
@@ -355,6 +356,24 @@ func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Praças autorizadas só fazem sentido para OPERADOR. Quando informadas,
+	// precisam pertencer à loja alvo (req.LojaID é obrigatório para OPERADOR).
+	if req.Papel == "OPERADOR" && req.PracaIDs != nil {
+		if len(req.PracaIDs) == 0 {
+			http.Error(w, "praca_ids is required for OPERADOR", http.StatusBadRequest)
+			return
+		}
+		pracas, err := h.querier.GetPracasByIds(r.Context(), querier.GetPracasByIdsParams{Column1: req.PracaIDs, LojaID: *req.LojaID})
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to validate usuario plazas")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+		if len(pracas) != len(req.PracaIDs) {
+			http.Error(w, "One or more plazas are inactive or outside this store", http.StatusBadRequest)
+			return
+		}
+	}
 	usuario, err := h.querier.GetUsuario(r.Context(), usuarioID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -470,6 +489,28 @@ func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
 			log.Error().Err(err).Msg("Failed to assign new role")
 			http.Error(w, "Failed to update usuario", http.StatusInternalServerError)
 			return
+		}
+	}
+
+	// Reatribuir praças autorizadas (operador) ou limpar vínculos (painel).
+	if req.Papel == "PAINEL" {
+		if err := qtx.DeleteUsuarioPracasByUsuario(r.Context(), usuario.ID); err != nil {
+			log.Error().Err(err).Msg("Failed to clear usuario pracas")
+			http.Error(w, "Failed to update usuario", http.StatusInternalServerError)
+			return
+		}
+	} else if req.PracaIDs != nil {
+		if err := qtx.DeleteUsuarioPracasByUsuario(r.Context(), usuario.ID); err != nil {
+			log.Error().Err(err).Msg("Failed to clear usuario pracas")
+			http.Error(w, "Failed to update usuario", http.StatusInternalServerError)
+			return
+		}
+		for _, pracaID := range req.PracaIDs {
+			if err := qtx.CreateUsuarioPraca(r.Context(), querier.CreateUsuarioPracaParams{UsuarioID: usuario.ID, PracaID: pracaID}); err != nil {
+				log.Error().Err(err).Str("praca_id", pracaID.String()).Msg("Failed to link usuario to praca")
+				http.Error(w, "Failed to update usuario", http.StatusInternalServerError)
+				return
+			}
 		}
 	}
 
@@ -727,7 +768,19 @@ func (h *Handler) ListUsuarios(w http.ResponseWriter, r *http.Request) {
 		if !h.hasUsuarioManagementScope(papeisPermissoes, claims.UsuarioID, u) {
 			continue
 		}
-		response = append(response, toUsuarioResponse(u))
+		item := toUsuarioResponse(u)
+		// Papéis e praças vinculadas para pré-preencher a edição no frontend.
+		if papeis, err := h.querier.ListPapeisByUsuario(r.Context(), u.ID); err == nil {
+			for _, p := range papeis {
+				item.Papeis = append(item.Papeis, p.Nome)
+			}
+		}
+		if pracas, err := h.querier.ListPracasByUsuario(r.Context(), u.ID); err == nil {
+			for _, p := range pracas {
+				item.PracaIDs = append(item.PracaIDs, p.ID)
+			}
+		}
+		response = append(response, item)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

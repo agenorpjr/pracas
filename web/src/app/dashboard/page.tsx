@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { listLojasAction } from "@/lib/api/lojas-actions";
+import { getMeAction } from "@/lib/auth/server";
 import { LojasList } from "@/components/dashboard/LojasList";
 import { CreateLojaForm } from "@/components/dashboard/CreateLojaForm";
 import { AppLayout } from "@/components/layouts/AppLayout";
@@ -29,6 +30,13 @@ async function getInitialData() {
 }
 
 export default async function DashboardPage() {
+  // Operadores não gerenciam lojas: o dashboard não lista nada para eles.
+  // Encaminha para a operação das praças vinculadas.
+  const me = await getMeAction();
+  if (me.ok && !me.data.permissoes.includes("loja.gerenciar") && me.data.permissoes.includes("ticket.operar")) {
+    redirect("/operacao");
+  }
+
   const { initialData, hasNextPage, error, initialParams } = await getInitialData();
 
   return (

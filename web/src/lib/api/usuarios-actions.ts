@@ -34,7 +34,10 @@ export async function createPainelViewerAction(input: {
   return createPainelViewer(input);
 }
 
-export async function updateUsuarioAction(usuarioId: string, input: { nome: string; email: string; senha?: string }): Promise<ApiReadResult<UsuarioResponse>> {
+export async function updateUsuarioAction(
+	usuarioId: string,
+	input: { nome: string; email: string; senha?: string; papel?: string; lojaId?: string; pracaIds?: string[] },
+): Promise<ApiReadResult<UsuarioResponse>> {
 	return updateUsuario(usuarioId, input);
 }
 

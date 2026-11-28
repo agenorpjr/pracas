@@ -86,7 +86,10 @@ export async function createPainelViewer(input: {
 	);
 }
 
-export async function updateUsuario(usuarioId: string, input: { nome: string; email: string; senha?: string }): Promise<ApiReadResult<UsuarioResponse>> {
+export async function updateUsuario(
+	usuarioId: string,
+	input: { nome: string; email: string; senha?: string; papel?: string; lojaId?: string; pracaIds?: string[] },
+): Promise<ApiReadResult<UsuarioResponse>> {
 	if (!isUuid(usuarioId) || typeof input?.nome !== "string" || typeof input?.email !== "string" ||
 		(input.senha !== undefined && typeof input.senha !== "string")) {
 		return { ok: false, error: "bad_request", message: "Identificador do usuário inválido", status: 400 };
@@ -98,11 +101,25 @@ export async function updateUsuario(usuarioId: string, input: { nome: string; em
 		(senha !== "" && (new TextEncoder().encode(senha).length < 12 || new TextEncoder().encode(senha).length > 72))) {
 		return { ok: false, error: "bad_request", message: "Confira nome, email e senha (12 a 72 bytes se preenchida)", status: 400 };
 	}
+	if (input.papel !== undefined && input.papel !== "OPERADOR" && input.papel !== "PAINEL") {
+		return { ok: false, error: "bad_request", message: "Papel inválido", status: 400 };
+	}
+	if (input.lojaId !== undefined && !isUuid(input.lojaId)) {
+		return { ok: false, error: "bad_request", message: "Loja inválida", status: 400 };
+	}
+	if (input.pracaIds !== undefined && (!Array.isArray(input.pracaIds) || input.pracaIds.some((id) => !isUuid(id)))) {
+		return { ok: false, error: "bad_request", message: "Praças inválidas", status: 400 };
+	}
+	const body: Record<string, unknown> = { nome, email };
+	if (senha) body.senha = senha;
+	if (input.papel) body.papel = input.papel;
+	if (input.lojaId) body.loja_id = input.lojaId;
+	if (input.pracaIds) body.praca_ids = input.pracaIds;
 	return writeAuthenticatedJson(
 		`/api/v1/usuarios/${encodeURIComponent(usuarioId)}`,
 		"usuário",
 		(value): value is UsuarioResponse => isUsuarioResponse(value) && value.id === usuarioId,
-		{ nome, email, ...(senha ? { senha } : {}) },
+		body,
 		"PATCH",
 	);
 }

@@ -353,6 +353,9 @@ func (m *mockAuthorizationQuerier) GetChamadosByPraca(ctx context.Context, praca
 func (m *mockAuthorizationQuerier) CreateUsuarioPraca(ctx context.Context, arg querier.CreateUsuarioPracaParams) error {
 	return nil
 }
+func (m *mockAuthorizationQuerier) DeleteUsuarioPracasByUsuario(ctx context.Context, usuarioID uuid.UUID) error {
+	return nil
+}
 func (m *mockAuthorizationQuerier) DeleteUsuarioPraca(ctx context.Context, arg querier.DeleteUsuarioPracaParams) error {
 	return nil
 }

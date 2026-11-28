@@ -7,6 +7,12 @@ ON CONFLICT DO NOTHING;
 DELETE FROM usuario_pracas
 WHERE usuario_id = $1 AND praca_id = $2;
 
+-- name: DeleteUsuarioPracasByUsuario :exec
+-- Remove todos os vínculos de praça de um usuário (usado ao reatribuir
+-- loja/papel ou ao trocar as praças autorizadas de um operador).
+DELETE FROM usuario_pracas
+WHERE usuario_id = $1;
+
 -- name: GetUsuarioPraca :one
 SELECT usuario_id, praca_id, criado_em
 FROM usuario_pracas

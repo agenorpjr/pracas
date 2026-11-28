@@ -110,6 +110,7 @@ export interface UsuarioResponse {
   atualizado_em: string;
   papeis?: string[];
   permissoes?: string[];
+  praca_ids?: string[];
 }
 
 export interface CreateOperadorResponse {
@@ -140,7 +141,8 @@ export function isUsuarioResponse(value: unknown): value is UsuarioResponse {
     typeof usuario.email === "string" && typeof usuario.ativo === "boolean" &&
     typeof usuario.criado_em === "string" && typeof usuario.atualizado_em === "string" &&
     (usuario.papeis === undefined || (Array.isArray(usuario.papeis) && usuario.papeis.every((role) => typeof role === "string"))) &&
-    (usuario.permissoes === undefined || (Array.isArray(usuario.permissoes) && usuario.permissoes.every((permission) => typeof permission === "string")));
+    (usuario.permissoes === undefined || (Array.isArray(usuario.permissoes) && usuario.permissoes.every((permission) => typeof permission === "string"))) &&
+    (usuario.praca_ids === undefined || (Array.isArray(usuario.praca_ids) && usuario.praca_ids.every((id) => typeof id === "string" && isUuid(id))));
 }
 
 export function isUsuarioResponseArray(value: unknown): value is UsuarioResponse[] {

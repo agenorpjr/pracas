@@ -29,6 +29,15 @@ export async function login(
     return { success: false, error: result.error ?? "Erro ao fazer login" }
   }
 
+  // Redireciona conforme o perfil: gestores vão ao dashboard; operadores vão
+  // direto à operação das suas praças (o dashboard não lista lojas para eles).
+  const permissoes = result.permissoes ?? []
+  if (permissoes.includes("loja.gerenciar") || permissoes.includes("usuario.gerenciar")) {
+    redirect("/dashboard")
+  }
+  if (permissoes.includes("ticket.operar")) {
+    redirect("/operacao")
+  }
   redirect("/dashboard")
 }
 

@@ -12,11 +12,23 @@ run:
 	go run ./cmd/api
 
 # Database migrations
+# Prioriza DATABASE_URL do ambiente; se ausente, lê de .env (quando existir).
+# Assim `make migrate-up` funciona sem .env local (ex.: CI com a variável exportada).
+DATABASE_URL ?= $(shell [ -f .env ] && grep -E '^DATABASE_URL=' .env | cut -d '=' -f2- || true)
+
 migrate-up:
-	goose -dir migrations postgres "$(shell grep DATABASE_URL .env | cut -d '=' -f2-)" up
+	@if [ -z "$(DATABASE_URL)" ]; then \
+		echo "DATABASE_URL não definido: exporte a variável ou crie um .env"; \
+		exit 1; \
+	fi
+	goose -dir migrations postgres "$(DATABASE_URL)" up
 
 migrate-down:
-	goose -dir migrations postgres "$(shell grep DATABASE_URL .env | cut -d '=' -f2-)" down
+	@if [ -z "$(DATABASE_URL)" ]; then \
+		echo "DATABASE_URL não definido: exporte a variável ou crie um .env"; \
+		exit 1; \
+	fi
+	goose -dir migrations postgres "$(DATABASE_URL)" down
 
 # Testing
 test:

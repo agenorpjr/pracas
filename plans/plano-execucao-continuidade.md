@@ -3,7 +3,7 @@
 > Documento de handoff para uma nova sessão de execução.
 > Leia inteiro antes de alterar código. O projeto **já está em produção**; todo trabalho deve ser feito e validado no **ambiente de desenvolvimento** (`docker-compose.dev.yml`).
 >
-> **Última atualização:** 2026-11-28 — Sprints A/B/C concluídos; Sprint D (métricas + auditoria + OpenAPI) entregue; 5.7 (SSE multi-instância) concluído. Status consolidado na seção 2.8.
+> **Última atualização:** 2026-11-28 — Sprints A/B/C concluídos; Sprint D concluído (métricas, auditoria, OpenAPI, E2E, load test, observabilidade); 5.7 (SSE multi-instância) concluído. **Backlog fechado.** Status consolidado na seção 2.8.
 
 ---
 

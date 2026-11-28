@@ -134,7 +134,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.18 Auditoria | ✅ | tabela `audit_logs` + `internal/audit` (login/logout, cancelamento, loja/praça/usuário) |
 | 5.19 OpenAPI | ✅ | `api/openapi.yaml` embutido, servido em `/openapi.yaml` + `/docs` |
 | 5.20 Testes E2E | ✅ | Playwright em `e2e/`; fluxo login→dashboard→operação→painel SSE→histórico |
-| 5.21 Load testing | ❌ | sem k6 |
+| 5.21 Load testing | ✅ | k6 em `loadtest/`; 100 VUs/5min (API+SSE), p95 6,5ms / p99 10,5ms, 0% erro |
 | 5.22 Coluna `sequencia` | ✅ | migration `000012` + `GetNextSenhaNumberTyped` |
 | 5.23 `ListTickets` total | ✅ | migration `000013` (índice de paginação + parcial de ABERTO) |
 | 5.24 SSE re-auth 15s | ✅ | heartbeat/re-auth de 60s |
@@ -150,8 +150,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.34 `Makefile` migrate | ✅ | usa `DATABASE_URL` do ambiente com fallback para `.env` |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-1. **5.21** load test (k6): 100 VUs por 5 min em API + SSE.
-2. **5.17 (evolução)** dashboard Grafana e alertas sobre `/metrics`.
+1. **5.17 (evolução)** dashboard Grafana e alertas sobre `/metrics`.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -246,6 +245,14 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - [`e2e/tests/flow.spec.ts`](../e2e/tests/flow.spec.ts): setup via API (login + descoberta de loja/praça demo + criação de comanda ABERTA, já que o seed não cria tickets) e fluxo completo na UI — login (Server Action) → dashboard → operação da praça → chamar comanda → painel público recebendo o evento via SSE → histórico.
 - Aguarda o badge "Conectado" antes de preencher o formulário controlado (evita reset de hidratação).
 - Execução: `cd e2e && npm install && npx playwright install chromium && npx playwright test`. Documentado em [`e2e/README.md`](../e2e/README.md).
+
+### 2.14 Sessão 2026-11-28 (continuação) — 5.21 Load test
+
+#### 5.21 Load testing (k6) ✅
+- [`loadtest/k6.js`](../loadtest/k6.js): 100 VUs por 5 min — 50 VUs em leitura de API (lojas, praças, tickets, histórico) + 50 VUs em SSE (conexões mantidas por 30 s, com reconexão). Thresholds de p95/p99 e taxa de erro.
+- Resultado (stack de dev, 1 réplica): **API p95 6,51 ms / p99 10,46 ms**, 0% de erro; **500 conexões SSE** mantidas, 0% de falha; ~49,7 req/s.
+- Relatório e limites identificados em [`loadtest/REPORT.md`](../loadtest/REPORT.md). O `http_req_failed` global (3,24%) é só o timeout esperado do SSE; o cenário de API tem 0%.
+- Execução: `k6 run --summary-export=loadtest/summary.json loadtest/k6.js` (smoke: `API_VUS=2 SSE_VUS=2 DURATION=10s`).
 
 ---
 
@@ -512,7 +519,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 25. ~~5.18 auditoria~~ ✅
 26. ~~5.19 OpenAPI~~ ✅
 27. ~~5.20 E2E~~ ✅ (Playwright em `e2e/`)
-28. 5.21 load test ❌
+28. ~~5.21 load test~~ ✅ (k6 em `loadtest/`; 100 VUs/5min)
 
 ---
 

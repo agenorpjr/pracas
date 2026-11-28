@@ -1,0 +1,18 @@
+# Prometheus para o Chamada Praças (5.17 evolução).
+# Scrape do endpoint /metrics da API (api:8080 na rede do compose).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: chamada-pracas-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8080"]
+    # Em produção, com METRICS_TOKEN definido, habilite a autenticação:
+    # authorization:
+    #   type: Bearer
+    #   credentials_file: /etc/prometheus/metrics_token

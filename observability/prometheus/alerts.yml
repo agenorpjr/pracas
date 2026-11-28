@@ -1,0 +1,45 @@
+# Regras de alerta sobre as métricas de /metrics (5.17 evolução).
+groups:
+  - name: chamada-pracas
+    rules:
+      - alert: ChamadaPracasAPIDown
+        expr: up{job="chamada-pracas-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API do Chamada Praças indisponível"
+          description: "O scrape de {{ $labels.instance }} falhou por mais de 1 minuto."
+
+      - alert: ChamadaPracasHighErrorRate
+        expr: |
+          sum(rate(chamada_pracas_http_requests_total{status=~"5.."}[5m]))
+            /
+          clamp_min(sum(rate(chamada_pracas_http_requests_total[5m])), 0.0001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Taxa de erro 5xx acima de 5%"
+          description: "{{ $value | humanizePercentage }} das requisições retornaram 5xx nos últimos 5 min."
+
+      - alert: ChamadaPracasHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(chamada_pracas_http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latência p95 acima de 1s"
+          description: "p95 = {{ $value | humanizeDuration }} nos últimos 5 min."
+
+      - alert: ChamadaPracasSSEClientsDrop
+        expr: delta(chamada_pracas_sse_clients[5m]) < -5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Queda abrupta de clientes SSE"
+          description: "O número de clientes SSE caiu {{ $value }} em 5 min (possível queda de painéis ou reconexão em massa)."

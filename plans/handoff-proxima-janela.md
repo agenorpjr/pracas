@@ -13,6 +13,15 @@ Stack: Go 1.26 + Chi + pgx/v5 + sqlc + zerolog + Prometheus client | Next.js 16 
 1. Leia INTEIRO `AGENTS.md` na raiz — guia canônico (stack, estrutura, domínio, convenções, validação e armadilhas).
 2. Leia INTEIRO `plans/plano-execucao-continuidade.md`. Foque nas seções 2.8 (status), 2.9 (hidratação/Server Actions via nginx — NÃO regredir), 2.12–2.19 (SSE, E2E, load test, observabilidade, super-admin, UI/UX, painel TV, edição de empresa/admin), 5, 6 e 8.
 
+## Instrução de execução
+
+- Execute as tarefas da seção "Tarefas sugeridas" **na ordem**, começando pela 1, salvo se o usuário indicar outra prioridade.
+- A tarefa 1 (E2E) é **opcional**; se o usuário não quiser rodar a suíte, pule para a 2.
+- Ao concluir cada item: rode a validação obrigatória, atualize `plans/plano-execucao-continuidade.md` (2.8/6/8) e faça commit em português (`tipo(escopo): descricao`).
+- Não refaça o que já está pronto (seção "O que já está pronto").
+- Antes de qualquer operação destrutiva no banco (apagar empresas/lojas/usuários), **confirme com o usuário**.
+- Se uma tarefa for ambígua ou envolver decisão de produto, pergunte antes de implementar.
+
 ## Estado atual (working tree limpo, remote configurado)
 
 - Remote: `git@github.com:agenorpjr/pracas.git` (SSH). Branch `master` rastreando `origin/master`. Push via SSH funciona; HTTPS não tem credenciais.

@@ -25,19 +25,23 @@ type Config struct {
 	// RedisURL habilita o SSE multi-instância (pub/sub + seq global). Vazio
 	// mantém o hub in-memory de instância única.
 	RedisURL string
+	// LoginRateLimitDisabled desativa o rate limit/lockout de login. Use
+	// apenas em desenvolvimento para não travar testes manuais.
+	LoginRateLimitDisabled bool
 }
 
 func Load() *Config {
 	return &Config{
-		DatabaseURL:        getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5434/chamada_pracas?sslmode=disable"),
-		APIPort:            getEnv("API_PORT", "8080"),
-		APIHost:            getEnv("API_HOST", "0.0.0.0"),
-		Env:                getEnv("ENV", "development"),
-		JWTSecret:          getEnv("JWT_SECRET", ""),
-		CORSAllowedOrigins: getEnv("CORS_ALLOWED_ORIGINS", ""),
-		Timezone:           getEnv("APP_TIMEZONE", "America/Sao_Paulo"),
-		MetricsToken:       getEnv("METRICS_TOKEN", ""),
-		RedisURL:           getEnv("REDIS_URL", ""),
+		DatabaseURL:            getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5434/chamada_pracas?sslmode=disable"),
+		APIPort:                getEnv("API_PORT", "8080"),
+		APIHost:                getEnv("API_HOST", "0.0.0.0"),
+		Env:                    getEnv("ENV", "development"),
+		JWTSecret:              getEnv("JWT_SECRET", ""),
+		CORSAllowedOrigins:     getEnv("CORS_ALLOWED_ORIGINS", ""),
+		Timezone:               getEnv("APP_TIMEZONE", "America/Sao_Paulo"),
+		MetricsToken:           getEnv("METRICS_TOKEN", ""),
+		RedisURL:               getEnv("REDIS_URL", ""),
+		LoginRateLimitDisabled: getEnv("LOGIN_RATE_LIMIT_DISABLED", "") == "true",
 	}
 }
 

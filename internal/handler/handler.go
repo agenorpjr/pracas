@@ -105,6 +105,13 @@ func (h *Handler) SetMetrics(m *metrics.Metrics) {
 	h.metrics = m
 }
 
+// SetLoginRateLimitDisabled desativa o rate limit/lockout de login (dev).
+func (h *Handler) SetLoginRateLimitDisabled(disabled bool) {
+	if h.loginRateLimiter != nil {
+		h.loginRateLimiter.SetDisabled(disabled)
+	}
+}
+
 // Metrics retorna o coletor de métricas (pode ser nil em testes).
 func (h *Handler) Metrics() *metrics.Metrics {
 	return h.metrics

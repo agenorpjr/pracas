@@ -115,6 +115,13 @@ type LoginRateLimiter struct {
 	ipLimiter    RateLimiter
 	emailLimiter RateLimiter
 	lockoutStore *LockoutStore
+	// disabled desativa o rate limit/lockout (apenas desenvolvimento).
+	disabled bool
+}
+
+// SetDisabled liga/desliga o rate limit de login. Em produção permanece ativo.
+func (lrl *LoginRateLimiter) SetDisabled(disabled bool) {
+	lrl.disabled = disabled
 }
 
 // LockoutStore gerencia lockouts progressivos por email
@@ -146,6 +153,10 @@ func NewLoginRateLimiter(ipLimiter, emailLimiter RateLimiter) *LoginRateLimiter 
 // CheckLogin verifica rate limits e lockout para uma tentativa de login
 // Retorna (allowed, retryAfter, errorMessage, error)
 func (lrl *LoginRateLimiter) CheckLogin(ip, email string) (bool, time.Duration, string, error) {
+	if lrl.disabled {
+		return true, 0, "", nil
+	}
+
 	// 1. Verificar lockout progressivo por email
 	lrl.lockoutStore.mu.RLock()
 	lockout, exists := lrl.lockoutStore.lockouts[email]

@@ -81,6 +81,10 @@ func main() {
 	// Initialize handler
 	h := handler.NewHandlerWithEventHub(q, jwtManager, database.Pool, eventHub)
 	h.SetLocation(cfg.Location())
+	if cfg.LoginRateLimitDisabled {
+		h.SetLoginRateLimitDisabled(true)
+		log.Warn().Msg("Login rate limit disabled (development only)")
+	}
 
 	// Métricas Prometheus (5.17)
 	metricsCollector := metrics.New()

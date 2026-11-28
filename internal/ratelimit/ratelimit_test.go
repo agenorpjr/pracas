@@ -277,3 +277,20 @@ func TestLoginRateLimiter_SuccessClearsLockout(t *testing.T) {
 		t.Error("Should be allowed after success clears lockout")
 	}
 }
+
+// TestLoginRateLimiterDisabled garante que o modo desativado (dev) nunca
+// bloqueia, mesmo após muitas tentativas.
+func TestLoginRateLimiterDisabled(t *testing.T) {
+	lrl := NewLoginRateLimiter(NewMemoryRateLimiter(), NewMemoryRateLimiter())
+	lrl.SetDisabled(true)
+
+	for i := 0; i < 50; i++ {
+		allowed, _, _, err := lrl.CheckLogin("1.2.3.4", "user@example.com")
+		if err != nil {
+			t.Fatalf("CheckLogin returned error: %v", err)
+		}
+		if !allowed {
+			t.Fatalf("disabled limiter should always allow (iteration %d)", i)
+		}
+	}
+}

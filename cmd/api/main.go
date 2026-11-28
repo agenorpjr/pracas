@@ -16,6 +16,7 @@ import (
 	"chamada-pracas/internal/auth"
 	"chamada-pracas/internal/config"
 	"chamada-pracas/internal/db"
+	"chamada-pracas/internal/events"
 	"chamada-pracas/internal/handler"
 	"chamada-pracas/internal/metrics"
 	"chamada-pracas/internal/middleware"
@@ -62,8 +63,23 @@ func main() {
 	// Access token: 15 min, Refresh token: 7 days
 	jwtManager := auth.NewJWTManager(jwtSecret, 15*time.Minute, 7*24*time.Hour)
 
+	// Hub de eventos: Redis pub/sub quando REDIS_URL está definido (SSE
+	// multi-instância); caso contrário, in-memory (instância única).
+	var eventHub *events.EventHub
+	if cfg.RedisURL != "" {
+		hub, err := events.NewRedisEventHub(ctx, cfg.RedisURL)
+		if err != nil {
+			log.Fatal().Err(err).Msg("Failed to initialize Redis event bus")
+		}
+		eventHub = hub
+		log.Info().Msg("SSE event bus: Redis pub/sub (multi-instância)")
+	} else {
+		eventHub = events.NewEventHub()
+		log.Info().Msg("SSE event bus: in-memory (instância única)")
+	}
+
 	// Initialize handler
-	h := handler.NewHandler(q, jwtManager, database.Pool)
+	h := handler.NewHandlerWithEventHub(q, jwtManager, database.Pool, eventHub)
 	h.SetLocation(cfg.Location())
 
 	// Métricas Prometheus (5.17)
@@ -211,8 +227,10 @@ func main() {
 
 	log.Info().Msg("Shutting down server...")
 
-	// Encerra a rotina de cleanup do hub SSE antes de derrubar o servidor.
+	// Encerra a rotina de cleanup do hub SSE e o bus de eventos antes de
+	// derrubar o servidor.
 	h.GetSSEHub().Close()
+	_ = h.GetEventHub().Close()
 
 	// Graceful shutdown with timeout
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -32,8 +32,12 @@ services:
       - CORS_ALLOWED_ORIGINS=http://localhost:8080,http://localhost:3000,http://localhost:8081,https://localhost:8443
       - LOG_LEVEL=debug
       - LOG_FORMAT=console
+      # SSE multi-instância (5.7): pub/sub + seq global no Redis.
+      - REDIS_URL=redis://redis:6379/0
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
     ports:
@@ -62,6 +66,21 @@ services:
       - /app/node_modules
       - /app/.next
     command: npm run dev
+
+  # Redis para SSE multi-instância (5.7). Em dev é efêmero: o seq é
+  # reconstruído a partir do zero a cada restart, o que é aceitável porque o
+  # painel ressincroniza o snapshot ao reconectar.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
 
   postgres:
     image: postgres:16-alpine

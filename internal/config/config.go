@@ -22,6 +22,9 @@ type Config struct {
 	// MetricsToken, quando definido, exige Authorization: Bearer <token> em
 	// /metrics. Vazio expõe as métricas sem autenticação (dev).
 	MetricsToken string
+	// RedisURL habilita o SSE multi-instância (pub/sub + seq global). Vazio
+	// mantém o hub in-memory de instância única.
+	RedisURL string
 }
 
 func Load() *Config {
@@ -34,6 +37,7 @@ func Load() *Config {
 		CORSAllowedOrigins: getEnv("CORS_ALLOWED_ORIGINS", ""),
 		Timezone:           getEnv("APP_TIMEZONE", "America/Sao_Paulo"),
 		MetricsToken:       getEnv("METRICS_TOKEN", ""),
+		RedisURL:           getEnv("REDIS_URL", ""),
 	}
 }
 

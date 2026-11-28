@@ -51,8 +51,12 @@ services:
       - APP_TIMEZONE=${APP_TIMEZONE:-America/Sao_Paulo}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS}
       - METRICS_TOKEN=${METRICS_TOKEN:-}
+      # SSE multi-instância (5.7): pub/sub + seq global no Redis.
+      - REDIS_URL=redis://redis:6379/0
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
     deploy:
@@ -81,6 +85,27 @@ services:
           memory: 512M
         reservations:
           memory: 128M
+
+  # Redis para SSE multi-instância (5.7). AOF preserva o contador de seq por
+  # loja entre restarts; sem isso, um restart zeraria o seq e clientes com
+  # lastSeq alto descartariam eventos até reconectar.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 64M
 
   postgres:
     image: postgres:16-alpine
@@ -141,5 +166,6 @@ volumes:
       type: none
       o: bind
       device: /mnt/block-volume/postgres
+  redis_data:
   certbot-etc:
   certbot-www:

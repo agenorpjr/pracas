@@ -48,22 +48,38 @@ type Event struct {
 
 // EventHub gerencia a distribuição de eventos por loja.
 //
-// O contador de sequência é protegido pelo mesmo lock que serializa a
-// publicação, garantindo que o seq atribuído a um evento seja único e
-// crescente por loja, e que a cópia dos assinantes usada no fan-out seja
-// consistente com o seq atribuído.
+// A atribuição do seq e a difusão entre instâncias são delegadas ao Bus. O
+// hub mantém apenas o registro dos assinantes locais e faz o fan-out para
+// eles. Com o MemoryBus (default) o comportamento é de instância única; com
+// o RedisBus, múltiplas réplicas entregam o mesmo evento ao painel.
 type EventHub struct {
 	mu          sync.RWMutex
 	subscribers map[uuid.UUID]map[chan *Event]bool
-	seq         map[uuid.UUID]uint64
+	bus         Bus
 }
 
-// NewEventHub cria um novo hub de eventos
+// NewEventHub cria um hub de eventos de instância única (bus in-memory).
 func NewEventHub() *EventHub {
-	return &EventHub{
+	h := &EventHub{
 		subscribers: make(map[uuid.UUID]map[chan *Event]bool),
-		seq:         make(map[uuid.UUID]uint64),
 	}
+	h.bus = newMemoryBus(h.fanout)
+	return h
+}
+
+// NewRedisEventHub cria um hub de eventos distribuído via Redis pub/sub.
+// Múltiplas réplicas da API passam a entregar o mesmo evento ao painel,
+// mantendo o seq monotônico por loja (contador atômico no Redis).
+func NewRedisEventHub(ctx context.Context, redisURL string) (*EventHub, error) {
+	h := &EventHub{
+		subscribers: make(map[uuid.UUID]map[chan *Event]bool),
+	}
+	bus, err := newRedisBus(ctx, redisURL, h.fanout)
+	if err != nil {
+		return nil, err
+	}
+	h.bus = bus
+	return h, nil
 }
 
 // Subscribe registra um canal para receber eventos de uma loja específica
@@ -102,26 +118,31 @@ func (h *EventHub) Unsubscribe(lojaID uuid.UUID, ch chan *Event) {
 // todo evento com seq <= CurrentSeq já está refletido nas leituras feitas
 // depois desta chamada (commit -> publish -> leitura).
 func (h *EventHub) CurrentSeq(lojaID uuid.UUID) uint64 {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.seq[lojaID]
+	return h.bus.CurrentSeq(lojaID)
 }
 
 // Publish publica um evento para todos os subscritores de uma loja.
 //
-// O seq é atribuído sob o lock do hub, junto com a cópia da lista de
-// assinantes. O fan-out itera a cópia fora do lock, de modo que
-// Subscribe/Unsubscribe concorrentes não corrompem a iteração.
+// O seq é atribuído pelo Bus (contador local ou INCR no Redis) e a entrega
+// aos assinantes locais é feita por fanout, que é o DeliverFunc injetado no
+// Bus. Erros de distribuição são registrados; o evento local já foi entregue
+// quando possível.
 func (h *EventHub) Publish(lojaID uuid.UUID, event *Event) {
-	h.mu.Lock()
-	h.seq[lojaID]++
-	event.Seq = h.seq[lojaID]
+	if err := h.bus.Publish(context.Background(), lojaID, event); err != nil {
+		log.Error().Err(err).Str("loja_id", lojaID.String()).Msg("Failed to publish event")
+	}
+}
 
+// fanout entrega o evento aos assinantes locais da loja. A cópia da lista de
+// assinantes é feita sob RLock e o envio ocorre fora do lock, de modo que
+// Subscribe/Unsubscribe concorrentes não corrompem a iteração.
+func (h *EventHub) fanout(lojaID uuid.UUID, event *Event) {
+	h.mu.RLock()
 	subs := make([]chan *Event, 0, len(h.subscribers[lojaID]))
 	for ch := range h.subscribers[lojaID] {
 		subs = append(subs, ch)
 	}
-	h.mu.Unlock()
+	h.mu.RUnlock()
 
 	for _, ch := range subs {
 		select {
@@ -153,6 +174,16 @@ func (h *EventHub) PublishEvent(lojaID, ticketID, ticketPracaID, pracaID uuid.UU
 		Timestamp:     time.Now(),
 	}
 	h.Publish(lojaID, event)
+}
+
+// Ping verifica a saúde do backend de distribuição de eventos.
+func (h *EventHub) Ping(ctx context.Context) error {
+	return h.bus.Ping(ctx)
+}
+
+// Close libera os recursos do bus (fecha a assinatura Redis, se houver).
+func (h *EventHub) Close() error {
+	return h.bus.Close()
 }
 
 // SSEClient representa um cliente SSE conectado.

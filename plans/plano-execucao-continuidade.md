@@ -3,7 +3,7 @@
 > Documento de handoff para uma nova sessão de execução.
 > Leia inteiro antes de alterar código. O projeto **já está em produção**; todo trabalho deve ser feito e validado no **ambiente de desenvolvimento** (`docker-compose.dev.yml`).
 >
-> **Última atualização:** 2026-11-28 — Sprints A/B/C concluídos; Sprint D (métricas + auditoria) iniciado e entregue. Status consolidado na seção 2.8.
+> **Última atualização:** 2026-11-28 — Sprints A/B/C concluídos; Sprint D (métricas + auditoria + OpenAPI) entregue; 5.7 (SSE multi-instância) concluído. Status consolidado na seção 2.8.
 
 ---
 
@@ -120,7 +120,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.4 Refresh/revogação | ✅ | access 15 min + refresh 7 dias, tabela `sessoes`, `/auth/refresh`, `/auth/logout` |
 | 5.5 Segredos no git | ✅ | nenhum segredo rastreado; rotação de chaves é ação operacional |
 | 5.6 Redis | ✅ | removido dos composes (decisão: não usar) |
-| 5.7 SSE multi-instância | ❌ | `EventHub` em memória |
+| 5.7 SSE multi-instância | ✅ | `Bus` in-memory/Redis; `REDIS_URL` habilita pub/sub + seq global (`INCR`); teste com 2 instâncias |
 | 5.8 N+1 de autorização | ✅ | `PracaAccessBatch` avalia N praças com 1 carga de usuário/permissões + 1 por loja |
 | 5.9 Papéis fixos | ✅ | migration `000011` (trigger + backfill) |
 | 5.10 `CreateUsuario` sem papel | ✅ | papel validado, default `PAINEL` |
@@ -150,10 +150,9 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.34 `Makefile` migrate | ✅ | usa `DATABASE_URL` do ambiente com fallback para `.env` |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-1. **5.7** SSE multi-instância (Redis pub/sub ou sticky sessions) — único item de arquitetura aberto.
-2. **5.20** testes E2E (Playwright): login → dashboard → operar praça → painel SSE → histórico.
-3. **5.21** load test (k6): 100 VUs por 5 min em API + SSE.
-4. **5.17 (evolução)** dashboard Grafana e alertas sobre `/metrics`.
+1. **5.20** testes E2E (Playwright): login → dashboard → operar praça → painel SSE → histórico.
+2. **5.21** load test (k6): 100 VUs por 5 min em API + SSE.
+3. **5.17 (evolução)** dashboard Grafana e alertas sobre `/metrics`.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -228,6 +227,18 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 #### 5.18 Auditoria ✅
 - [`migrations/000014_create_audit_logs.sql`](../migrations/000014_create_audit_logs.sql) + [`internal/audit/audit.go`](../internal/audit/audit.go) (gravação assíncrona best-effort).
 - Eventos: `login`, `login_falha`, `logout`, `ticket.cancelar`, `loja.criar`, `loja.desativar`, `praca.criar`, `praca.desativar`, `usuario.criar`, `usuario.atualizar`.
+
+### 2.12 Sessão 2026-11-28 (continuação) — 5.7 SSE multi-instância
+
+#### 5.7 SSE multi-instância ✅
+- **Decisão**: Redis pub/sub (não sticky sessions). Sticky sessions não garantem o aceite: o painel e o operador podem cair em réplicas diferentes, e o evento publicado na réplica do operador nunca chegaria ao painel.
+- [`internal/events/bus.go`](../internal/events/bus.go): interface `Bus` com `MemoryBus` (instância única, default) e `RedisBus` (multi-instância). O `RedisBus` atribui o `seq` por `INCR chamada_pracas:sse:seq:<loja>` e difunde o evento em `chamada_pracas:sse:events`; cada instância faz fan-out apenas para os assinantes locais da loja. O envelope carrega `origin` para a instância publicadora não entregar o próprio evento duas vezes.
+- [`internal/events/events.go`](../internal/events/events.go): `EventHub` delega seq/distribuição ao `Bus`; `NewEventHub()` mantém o comportamento in-memory e `NewRedisEventHub(ctx, url)` habilita o modo distribuído. `CurrentSeq` lê o contador global (GET) com cache local como fallback.
+- [`internal/config/config.go`](../internal/config/config.go): `REDIS_URL` (vazio = in-memory).
+- [`cmd/api/main.go`](../cmd/api/main.go): cria o hub Redis quando `REDIS_URL` está definido e fecha o bus no shutdown.
+- [`internal/handler/health.go`](../internal/handler/health.go): `/ready` faz `Ping` no bus (Redis quando configurado).
+- Compose: serviço `redis` em dev (efêmero) e prod (AOF + volume `redis_data`); `REDIS_URL` no `api`.
+- **Testes**: [`internal/events/bus_test.go`](../internal/events/bus_test.go) — `TestRedisBusDeliversAcrossInstances` (duas instâncias recebem o mesmo evento), `TestRedisBusCurrentSeqIsGlobal`, `TestRedisBusDoesNotDoubleDeliverOwnEvent`, `TestRedisBusSeqIsMonotonicAcrossInstances` e `TestRedisBusRealRedis` (gated por `TEST_REDIS_URL`, validado contra o Redis do stack de dev).
 
 ---
 
@@ -469,7 +480,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 
 ### Sprint B — Arquitetura
 6. ~~5.6 Redis (decisão)~~ ✅ (removido)
-7. 5.7 SSE multi-instância ❌ (único item de arquitetura aberto)
+7. ~~5.7 SSE multi-instância~~ ✅ (Redis pub/sub opcional via `REDIS_URL`)
 8. ~~5.8 N+1~~ ✅ (`PracaAccessBatch`)
 9. ~~5.9 papéis fixos~~ ✅
 10. ~~5.10/5.11 usuários~~ ✅
@@ -543,9 +554,10 @@ curl -sk -b /tmp/cj.txt -o /dev/null -w "%{http_code}\n" https://localhost:8443/
 7. ~~Rechamar ticket `FINALIZADO` no mesmo dia?~~ → **permitido**; o ticket é reaberto (regra documentada no código).
 8. ~~`docker-compose.local.yml`: espelhar produção ou ser dev?~~ → **validação de produção** (`ENV=production`, imagens finais), documentado no README.
 9. ~~`AuthorizeLojaRead`: validar `loja.Ativo` dentro do método?~~ → **não**; escopo puro, atividade exigida nos fluxos que precisam de loja ativa.
+10. ~~SSE multi-instância (5.7): Redis pub/sub por loja ou sticky sessions no nginx?~~ → **Redis pub/sub** (opcional via `REDIS_URL`), seq global por `INCR` e fallback in-memory para instância única.
 
 ### Em aberto
-10. SSE multi-instância (5.7): Redis pub/sub por loja ou sticky sessions no nginx?
+(nenhuma decisão pendente)
 
 ---
 

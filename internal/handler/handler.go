@@ -44,7 +44,12 @@ type Handler struct {
 }
 
 func NewHandler(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool) *Handler {
-	eventHub := events.NewEventHub()
+	return NewHandlerWithEventHub(q, jwtManager, db, events.NewEventHub())
+}
+
+// NewHandlerWithEventHub permite injetar um hub de eventos distribuído
+// (Redis) para SSE multi-instância. NewHandler usa o hub in-memory.
+func NewHandlerWithEventHub(q querier.Querier, jwtManager *auth.JWTManager, db *pgxpool.Pool, eventHub *events.EventHub) *Handler {
 	sseHub := events.NewSSEHub(eventHub)
 
 	// Create rate limiters

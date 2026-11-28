@@ -87,6 +87,10 @@ func main() {
 	// Métricas Prometheus (5.17). Protegido por METRICS_TOKEN quando definido.
 	r.Get("/metrics", metricsHandler(cfg.MetricsToken, metricsCollector.Handler()))
 
+	// Contrato OpenAPI e documentação (5.19).
+	r.Get("/openapi.yaml", h.OpenAPISpec)
+	r.Get("/docs", h.DocsPage)
+
 	// Public routes
 	r.Post("/api/v1/auth/login", h.Login)
 	r.Post("/api/v1/auth/refresh", h.Refresh)

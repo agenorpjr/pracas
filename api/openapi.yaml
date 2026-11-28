@@ -1,0 +1,594 @@
+openapi: 3.0.3
+info:
+  title: Chamada Praças API
+  version: 1.0.0
+  description: |
+    API multi-tenant de chamada de senhas por praças de preparação.
+
+    Autenticação: `POST /api/v1/auth/login` devolve `access_token` (15 min) e
+    `refresh_token` (7 dias). Envie `Authorization: Bearer <access_token>` nas
+    rotas protegidas. O refresh rotaciona a sessão e pode ser revogado em
+    `POST /api/v1/auth/logout`.
+
+    Escopos: as permissões (`loja.gerenciar`, `praca.gerenciar`,
+    `ticket.gerenciar`, `ticket.operar`, `usuario.gerenciar`,
+    `painel.visualizar`) são validadas no banco a cada requisição, junto com o
+    escopo de loja do usuário.
+servers:
+  - url: https://localhost:8443
+    description: Stack de desenvolvimento (nginx)
+  - url: http://localhost:8081
+    description: API direta (dev)
+tags:
+  - name: auth
+  - name: lojas
+  - name: pracas
+  - name: tickets
+  - name: operacao
+  - name: painel
+  - name: ops
+
+paths:
+  /health:
+    get:
+      tags: [ops]
+      summary: Health check
+      security: []
+      responses:
+        "200":
+          description: API viva
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+  /ready:
+    get:
+      tags: [ops]
+      summary: Readiness (inclui ping no banco)
+      security: []
+      responses:
+        "200":
+          description: Pronto para receber tráfego
+        "503":
+          description: Dependência indisponível
+  /metrics:
+    get:
+      tags: [ops]
+      summary: Métricas Prometheus
+      description: Protegido por `METRICS_TOKEN` (Bearer) quando a variável está definida.
+      security: []
+      responses:
+        "200":
+          description: Exposição no formato Prometheus
+          content:
+            text/plain:
+              schema: { type: string }
+        "401":
+          description: Token ausente ou inválido
+
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, senha]
+              properties:
+                email: { type: string, format: email }
+                senha: { type: string, format: password }
+                empresa_codigo:
+                  type: string
+                  description: Obrigatório apenas quando o email existe em mais de um tenant.
+      responses:
+        "200":
+          description: Tokens emitidos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  refresh_token: { type: string }
+                  usuario: { $ref: "#/components/schemas/Usuario" }
+        "400":
+          description: Corpo inválido ou empresa_codigo ausente para email ambíguo
+        "401":
+          description: Credenciais inválidas
+        "429":
+          description: Rate limit/lockout (ver header Retry-After)
+  /api/v1/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Renova o access token (rotaciona o refresh)
+      security: []
+      responses:
+        "200":
+          description: Novos tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  refresh_token: { type: string }
+        "401":
+          description: Refresh inválido, expirado ou revogado
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoga a sessão atual
+      security: []
+      responses:
+        "200":
+          description: Sessão revogada
+  /api/v1/me:
+    get:
+      tags: [auth]
+      summary: Dados do usuário autenticado
+      responses:
+        "200":
+          description: Usuário, papéis e permissões
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401":
+          description: Não autenticado
+
+  /api/v1/lojas:
+    get:
+      tags: [lojas]
+      summary: Lista lojas no escopo do usuário
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, maximum: 100, default: 50 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Lojas
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Loja" }
+    post:
+      tags: [lojas]
+      summary: Cria loja (requer loja.gerenciar global)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nome, codigo]
+              properties:
+                nome: { type: string, maxLength: 255 }
+                codigo: { type: string, maxLength: 50 }
+      responses:
+        "201":
+          description: Loja criada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Loja" }
+        "400":
+          description: Nome/codigo ausente ou acima do limite
+        "409":
+          description: Código já existe na empresa
+  /api/v1/lojas/{loja_id}:
+    parameters:
+      - $ref: "#/components/parameters/LojaID"
+    get:
+      tags: [lojas]
+      summary: Detalhe da loja
+      responses:
+        "200":
+          description: Loja
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Loja" }
+        "404":
+          description: Loja inexistente ou fora do escopo
+    patch:
+      tags: [lojas]
+      summary: Atualiza loja
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nome, codigo]
+              properties:
+                nome: { type: string, maxLength: 255 }
+                codigo: { type: string, maxLength: 50 }
+                ativo: { type: boolean }
+      responses:
+        "200":
+          description: Loja atualizada
+        "400":
+          description: Validação de entrada
+        "409":
+          description: Código duplicado
+    delete:
+      tags: [lojas]
+      summary: Desativa loja (soft delete)
+      responses:
+        "204":
+          description: Loja desativada
+        "409":
+          description: Existem praças ativas ou tickets abertos
+
+  /api/v1/lojas/{loja_id}/pracas:
+    parameters:
+      - $ref: "#/components/parameters/LojaID"
+    get:
+      tags: [pracas]
+      summary: Lista praças da loja
+      responses:
+        "200":
+          description: Praças
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Praca" }
+    post:
+      tags: [pracas]
+      summary: Cria praça
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nome]
+              properties:
+                nome: { type: string, maxLength: 100 }
+                descricao: { type: string }
+                cor: { type: string, example: "#FF5733" }
+                ordem_exibicao: { type: integer, minimum: 0 }
+                ativa: { type: boolean }
+      responses:
+        "201":
+          description: Praça criada
+        "400":
+          description: Validação de entrada
+        "409":
+          description: Nome duplicado na loja
+  /api/v1/pracas/{praca_id}:
+    parameters:
+      - $ref: "#/components/parameters/PracaID"
+    get:
+      tags: [pracas]
+      summary: Detalhe da praça
+      responses:
+        "200":
+          description: Praça
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Praca" }
+    patch:
+      tags: [pracas]
+      summary: Atualiza praça
+      responses:
+        "200":
+          description: Praça atualizada
+    delete:
+      tags: [pracas]
+      summary: Desativa praça (soft delete)
+      responses:
+        "204":
+          description: Praça desativada
+        "409":
+          description: Existem tickets ativos vinculados
+
+  /api/v1/lojas/{loja_id}/tickets:
+    parameters:
+      - $ref: "#/components/parameters/LojaID"
+    get:
+      tags: [tickets]
+      summary: Lista tickets da loja (paginado)
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, maximum: 100, default: 50 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Página de tickets com total
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tickets:
+                    type: array
+                    items: { $ref: "#/components/schemas/Ticket" }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+    post:
+      tags: [tickets]
+      summary: Cria ticket (senha gerada na transação)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [praca_ids]
+              properties:
+                praca_ids:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Ticket criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "400":
+          description: Praças inválidas/inativas ou acima de 20
+        "409":
+          description: Limite diário de senhas excedido
+  /api/v1/tickets/{ticket_id}:
+    parameters:
+      - $ref: "#/components/parameters/TicketID"
+    get:
+      tags: [tickets]
+      summary: Detalhe do ticket
+      responses:
+        "200":
+          description: Ticket
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "404":
+          description: Ticket inexistente ou fora do escopo
+  /api/v1/tickets/{ticket_id}/cancelar:
+    parameters:
+      - $ref: "#/components/parameters/TicketID"
+    post:
+      tags: [tickets]
+      summary: Cancela ticket ABERTO
+      responses:
+        "200":
+          description: Ticket cancelado
+        "409":
+          description: Ticket finalizado ou já cancelado
+
+  /api/v1/lojas/{loja_id}/pracas/{praca_id}/operacao:
+    parameters:
+      - $ref: "#/components/parameters/LojaID"
+      - $ref: "#/components/parameters/PracaID"
+    get:
+      tags: [operacao]
+      summary: Contexto autorizado de operação da praça
+      responses:
+        "200":
+          description: Loja e praça
+        "403":
+          description: Sem permissão de operação
+  /api/v1/lojas/{loja_id}/pracas/{praca_id}/tickets/{numero_senha}/chamar:
+    parameters:
+      - $ref: "#/components/parameters/LojaID"
+      - $ref: "#/components/parameters/PracaID"
+      - { in: path, name: numero_senha, required: true, schema: { type: string, example: A001 } }
+    post:
+      tags: [operacao]
+      summary: Chama a senha na praça (cria o ticket se necessário)
+      responses:
+        "200":
+          description: Estado da praça para o ticket
+        "409":
+          description: Ticket cancelado
+  /api/v1/tickets/{ticket_id}/pracas/{praca_id}/pronto:
+    parameters:
+      - $ref: "#/components/parameters/TicketID"
+      - $ref: "#/components/parameters/PracaID"
+    post:
+      tags: [operacao]
+      summary: Marca pronto e chama (PENDENTE → CHAMADO)
+      responses:
+        "200":
+          description: Ticket atualizado
+        "409":
+          description: Praça não está PENDENTE
+  /api/v1/tickets/{ticket_id}/pracas/{praca_id}/rechamar:
+    parameters:
+      - $ref: "#/components/parameters/TicketID"
+      - $ref: "#/components/parameters/PracaID"
+    post:
+      tags: [operacao]
+      summary: Rechama (CHAMADO → CHAMADO, atualiza rechamado_em)
+      responses:
+        "200":
+          description: Ticket atualizado
+        "409":
+          description: Praça não está CHAMADO
+  /api/v1/tickets/{ticket_id}/pracas/{praca_id}/retirar:
+    parameters:
+      - $ref: "#/components/parameters/TicketID"
+      - $ref: "#/components/parameters/PracaID"
+    post:
+      tags: [operacao]
+      summary: Retira (CHAMADO → RETIRADO; finaliza o ticket quando todas as praças saem)
+      responses:
+        "200":
+          description: Ticket atualizado
+        "409":
+          description: Praça não está CHAMADO
+  /api/v1/lojas/{loja_id}/pracas/{praca_id}/historico:
+    parameters:
+      - $ref: "#/components/parameters/LojaID"
+      - $ref: "#/components/parameters/PracaID"
+    get:
+      tags: [operacao]
+      summary: Histórico de chamadas da praça
+      parameters:
+        - { in: query, name: start_date, schema: { type: string, format: date } }
+        - { in: query, name: end_date, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Chamadas CHAMADO/RETIRADO no período
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TicketHistoryItem" }
+        "400":
+          description: Data malformada ou start_date > end_date
+
+  /api/v1/publico/painel/{loja_id}:
+    parameters:
+      - $ref: "#/components/parameters/LojaID"
+    get:
+      tags: [painel]
+      summary: Snapshot do painel público
+      responses:
+        "200":
+          description: Estado atual com ponto de corte `seq`
+        "401":
+          description: Sessão ausente
+        "403":
+          description: Sem permissão de painel
+  /api/v1/publico/painel/{loja_id}/stream:
+    parameters:
+      - $ref: "#/components/parameters/LojaID"
+    get:
+      tags: [painel]
+      summary: Stream SSE do painel (heartbeat/re-auth a cada 60s)
+      responses:
+        "200":
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    LojaID:
+      in: path
+      name: loja_id
+      required: true
+      schema: { type: string, format: uuid }
+    PracaID:
+      in: path
+      name: praca_id
+      required: true
+      schema: { type: string, format: uuid }
+    TicketID:
+      in: path
+      name: ticket_id
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    Usuario:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        empresa_id: { type: string, format: uuid }
+        loja_id: { type: string, format: uuid, nullable: true }
+        nome: { type: string }
+        email: { type: string, format: email }
+        ativo: { type: boolean }
+        criado_em: { type: string, format: date-time }
+        atualizado_em: { type: string, format: date-time }
+        papeis:
+          type: array
+          items: { type: string }
+        permissoes:
+          type: array
+          items: { type: string }
+    Me:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        empresa_id: { type: string, format: uuid }
+        loja_id: { type: string, format: uuid, nullable: true }
+        nome: { type: string }
+        email: { type: string }
+        papeis:
+          type: array
+          items: { type: string }
+        permissoes:
+          type: array
+          items: { type: string }
+    Loja:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        empresa_id: { type: string, format: uuid }
+        nome: { type: string }
+        codigo: { type: string }
+        ativo: { type: boolean }
+        criado_em: { type: string, format: date-time }
+        atualizado_em: { type: string, format: date-time }
+    Praca:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        loja_id: { type: string, format: uuid }
+        nome: { type: string }
+        descricao: { type: string, nullable: true }
+        cor: { type: string, nullable: true }
+        ordem_exibicao: { type: integer }
+        ativa: { type: boolean }
+        criado_em: { type: string, format: date-time }
+        atualizado_em: { type: string, format: date-time }
+    TicketPraca:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        praca_id: { type: string, format: uuid }
+        praca_nome: { type: string }
+        status:
+          type: string
+          enum: [PENDENTE, CHAMADO, RETIRADO]
+        pronto_em: { type: string, format: date-time, nullable: true }
+        chamado_em: { type: string, format: date-time, nullable: true }
+        rechamado_em: { type: string, format: date-time, nullable: true }
+        retirado_em: { type: string, format: date-time, nullable: true }
+    Ticket:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        loja_id: { type: string, format: uuid }
+        numero_senha: { type: string, example: A001 }
+        data_referencia: { type: string, format: date }
+        status:
+          type: string
+          enum: [ABERTO, FINALIZADO, CANCELADO]
+        sequencia: { type: integer }
+        pracas:
+          type: array
+          items: { $ref: "#/components/schemas/TicketPraca" }
+        criado_em: { type: string, format: date-time }
+        atualizado_em: { type: string, format: date-time }
+        finalizado_em: { type: string, format: date-time, nullable: true }
+    TicketHistoryItem:
+      type: object
+      properties:
+        ticket_id: { type: string, format: uuid }
+        ticket_praca_id: { type: string, format: uuid }
+        praca_id: { type: string, format: uuid }
+        status: { type: string, enum: [CHAMADO, RETIRADO] }
+        numero_senha: { type: string }
+        data_referencia: { type: string, format: date }
+        ticket_status: { type: string, enum: [ABERTO, FINALIZADO, CANCELADO] }
+        pronto_em: { type: string, format: date-time }
+        chamado_em: { type: string, format: date-time }
+        rechamado_em: { type: string, format: date-time }
+        retirado_em: { type: string, format: date-time }
+
+security:
+  - bearerAuth: []

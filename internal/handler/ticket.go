@@ -560,12 +560,32 @@ func (h *Handler) CallTicketForPraca(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	// A coluna sequencia é NOT NULL desde a migration 000012. A geração precisa
+	// acontecer dentro da transação e sob o mesmo lock por loja+dia usado em
+	// CreateTicket, senão duas chamadas concorrentes colidem no índice único.
+	lockKey := lojaID.String() + ":" + today.Time.Format("2006-01-02")
+	if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`, lockKey); err != nil {
+		log.Error().Err(err).Msg("Failed to acquire senha generation lock for plaza call")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+
+	var nextSequencia int32
+	if err := tx.QueryRow(r.Context(), `
+		SELECT COALESCE(MAX(sequencia), 0)::int + 1
+		FROM tickets
+		WHERE loja_id = $1 AND data_referencia = $2`, lojaID, today).Scan(&nextSequencia); err != nil {
+		log.Error().Err(err).Msg("Failed to compute next sequencia for plaza call")
+		http.Error(w, "Failed to call ticket", http.StatusInternalServerError)
+		return
+	}
+
 	var ticketID uuid.UUID
 	err = tx.QueryRow(r.Context(), `
-		INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
-		VALUES ($1, $2, $3, 'ABERTO')
+		INSERT INTO tickets (loja_id, numero_senha, data_referencia, status, sequencia)
+		VALUES ($1, $2, $3, 'ABERTO', $4)
 		ON CONFLICT (loja_id, data_referencia, numero_senha) DO NOTHING
-		RETURNING id`, lojaID, numero, today).Scan(&ticketID)
+		RETURNING id`, lojaID, numero, today, nextSequencia).Scan(&ticketID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var ticketStatus string
 		err = tx.QueryRow(r.Context(), `

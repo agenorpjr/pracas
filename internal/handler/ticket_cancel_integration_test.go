@@ -210,11 +210,12 @@ func (s *TicketCancelIntegrationSuite) createTicket(status string, pracas map[uu
 	senha := fmt.Sprintf("C%03d", s.senhaSeq)
 
 	var id uuid.UUID
+	// sequencia é NOT NULL desde a migration 000012.
 	err := s.db.QueryRow(s.ctx,
-		`INSERT INTO tickets (loja_id, numero_senha, data_referencia, status)
-		 VALUES ($1, $2, CURRENT_DATE, $3)
+		`INSERT INTO tickets (loja_id, numero_senha, data_referencia, status, sequencia)
+		 VALUES ($1, $2, CURRENT_DATE, $3, $4)
 		 RETURNING id`,
-		s.lojaA, senha, status,
+		s.lojaA, senha, status, s.senhaSeq,
 	).Scan(&id)
 	require.NoError(s.T(), err)
 

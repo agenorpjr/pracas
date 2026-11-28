@@ -191,6 +191,10 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 #### 5.23 Índices de tickets ✅
 - [`migrations/000013_add_tickets_list_indexes.sql`](../migrations/000013_add_tickets_list_indexes.sql): `idx_tickets_loja_criado_em` (paginação sem sort) e `idx_tickets_loja_aberto` (parcial `status = 'ABERTO'`).
 
+#### Correções encontradas na validação manual
+- **`CallTicketForPraca` sem `sequencia`** ([`internal/handler/ticket.go`](../internal/handler/ticket.go)): o INSERT de ticket criado pelo fluxo "chamar" não preenchia `sequencia`, que é `NOT NULL` desde a migration `000012`. Resultado: `500` com `null value in column "sequencia"` no primeiro "chamar" de um número novo. Agora a sequência é calculada dentro da transação sob o mesmo `pg_advisory_xact_lock` por loja+dia usado em `CreateTicket`. Teste de integração de cancelamento também passou a preencher a coluna.
+- **`X-Forwarded-Host` sem porta** (ver seção 2.9): quebrava o login via Server Actions.
+
 #### 5.32/5.33/5.34 Limpeza ✅
 - Removidos `internal/handler/admin_page.go`, `static/admin.html`, `static/painel.html` e a rota `/admin` (`/admin` → 404). Teste de regressão em [`internal/handler/legacy_routes_test.go`](../internal/handler/legacy_routes_test.go).
 - [`docker-compose.prod.yml`](../docker-compose.prod.yml): Watchtower restrito por label (`api`/`web`), janela diária 03:00 (`America/Sao_Paulo`), sem `WATCHTOWER_INCLUDE_STOPPED`.

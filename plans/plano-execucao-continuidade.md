@@ -3,7 +3,7 @@
 > Documento de handoff para uma nova sessão de execução.
 > Leia inteiro antes de alterar código. O projeto **já está em produção**; todo trabalho deve ser feito e validado no **ambiente de desenvolvimento** (`docker-compose.dev.yml`).
 >
-> **Última atualização:** 2026-11-28 — Sprints A/B/C concluídos; Sprint D concluído (métricas, auditoria, OpenAPI, E2E, load test, observabilidade); 5.7 (SSE multi-instância) concluído. **Backlog fechado.** Em seguida, adicionada a área de **super-admin de plataforma** (seção 2.16). Status consolidado na seção 2.8.
+> **Última atualização:** 2026-11-28 — Sprints A/B/C concluídos; Sprint D concluído (métricas, auditoria, OpenAPI, E2E, load test, observabilidade); 5.7 (SSE multi-instância) concluído. **Backlog fechado.** Em seguida, adicionada a área de **super-admin de plataforma** (seção 2.16), a padronização visual das telas internas + fluxo do usuário "somente painel" (seção 2.17) e o **painel público otimizado para TV** (seção 2.18). Status consolidado na seção 2.8.
 
 ---
 
@@ -148,9 +148,16 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.32 `admin.html`/`painel.html` | ✅ | rota `/admin` e HTML embutido removidos (UI Next cobre tudo) |
 | 5.33 Watchtower | ✅ | restrito por label (api/web) + janela diária 03:00; sem `INCLUDE_STOPPED` |
 | 5.34 `Makefile` migrate | ✅ | usa `DATABASE_URL` do ambiente com fallback para `.env` |
+| 5.35 UI/UX padronizada | ✅ | `PageHeader`/`StatCard`/`Modal`/`Feedback` aplicados em dashboard, praças, usuários e operação |
+| 5.36 Fluxo do usuário PAINEL | ✅ | login e `/dashboard` encaminham para `/painel` → painel público da loja vinculada |
+| 5.37 Painel público para TV | ✅ | títulos brancos/uppercase com sombra, escala em `clamp()`, fontes via CSP e horários no fuso da operação |
+| 5.38 Editar empresa | ✅ | `PATCH /api/v1/empresas/{id}` aceita nome/CNPJ/ativo; botão "Editar" na área `/plataforma` |
+| 5.39 Perfil do super-admin | ✅ | card "Meu perfil" em `/plataforma` (nome, e-mail e senha) |
+| 5.40 Empresa da plataforma oculta | ✅ | `GET /api/v1/empresas` exclui a empresa do próprio super-admin; lista fica só com os tenants gerenciados |
+| 5.41 Editar admin da empresa | ✅ | modal de edição da empresa também edita nome/e-mail/senha do administrador (`GET/PATCH /api/v1/empresas/{id}/admin`) |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico e revisão periódica dos alertas de observabilidade.
+Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, Alertmanager para as regras de `observability/`, CI rodando E2E/k6 e TTL das chaves `chamada_pracas:sse:seq:*` no Redis.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -272,10 +279,73 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Me**: `is_platform_admin` exposto em `/api/v1/me` e no login.
 - **Seed**: o admin demo é marcado como super-admin.
 - **Frontend**: área [`/plataforma`](../web/src/app/plataforma/page.tsx) com lista de empresas, cards de resumo, criação (empresa + admin) e ativação/desativação; item "Plataforma" no [`SidebarNav`](../web/src/components/dashboard/SidebarNav.tsx) visível só para super-admin.
+- **Menu do super-admin**: o login de um `is_platform_admin` cai em `/plataforma` e o `SidebarNav` mostra **apenas** "Plataforma" (sem Lojas/Usuários/Operação/Painel), pois esse perfil gerencia empresas, não lojas/praças. `is_platform_admin` passou a ser exposto também na resposta de login ([`internal/handler/auth.go`](../internal/handler/auth.go)).
 - **Correções encontradas**:
   - `isValidCNPJ` usava backreference `\1` (não suportado pelo RE2) e estourava em runtime; trocado por comparação direta + teste [`empresa_cnpj_test.go`](../internal/handler/empresa_cnpj_test.go).
   - A função do trigger `create_empresa_fixed_roles` em alguns ambientes criava só OPERADOR/PAINEL; migration `000016` recria com ADMIN + backfill.
 - **Testes**: `TestAuthorizePlatformAdmin` (auth) e E2E [`e2e/tests/plataforma.spec.ts`](../e2e/tests/plataforma.spec.ts) (super-admin cria empresa+admin pela UI).
+
+### 2.17 Sessão 2026-11-28 (continuação) — UI/UX padronizada e fluxo do usuário PAINEL
+
+#### 5.35 UI/UX padronizada ✅
+- **Objetivo**: aplicar o padrão visual da área `/plataforma` (cards de resumo, estados vazios, feedback inline, tabelas responsivas) às telas internas.
+- **Primitivas criadas** em [`web/src/components/ui/`](../web/src/components/ui):
+  - [`page-header.tsx`](../web/src/components/ui/page-header.tsx) — sobrancelha, título, descrição, metadados e ações.
+  - [`stat-card.tsx`](../web/src/components/ui/stat-card.tsx) — `StatCard` + `StatGrid` (ícone, número, rótulo, tom).
+  - [`feedback.tsx`](../web/src/components/ui/feedback.tsx) — `SuccessAlert`/`ErrorAlert` com `role="status"`/`role="alert"`.
+  - [`modal.tsx`](../web/src/components/ui/modal.tsx) — overlay + painel com fechamento por Esc/clique/botão.
+- **Telas atualizadas**:
+  - [`/dashboard`](../web/src/app/dashboard/page.tsx) + [`LojasList`](../web/src/components/dashboard/LojasList.tsx): header, cards (lojas/ativas/inativas), tabela responsiva e modal de edição.
+  - [`/dashboard/lojas/[lojaId]/pracas`](../web/src/app/dashboard/lojas/[lojaId]/pracas/page.tsx) + [`PracasList`](../web/src/components/dashboard/PracasList.tsx): header com código/status, cards, cor da praça na tabela e modal de edição.
+  - [`/dashboard/usuarios`](../web/src/app/dashboard/usuarios/page.tsx) + [`OperadoresAdmin`](../web/src/components/dashboard/OperadoresAdmin.tsx) + [`PainelViewerAdmin`](../web/src/components/dashboard/PainelViewerAdmin.tsx): header, cards (usuários/ativos/operadores/painéis) e seções em `Card`.
+  - [`/operacao`](../web/src/app/operacao/page.tsx): header, cards (praças/lojas), grid de praças com cor e `EmptyState`.
+  - [`EmpresasAdmin`](../web/src/components/plataforma/EmpresasAdmin.tsx) passou a usar as mesmas primitivas (referência única).
+- **Token**: adicionado `--color-text-tertiary` em [`globals.css`](../web/src/app/globals.css) (usado por textos auxiliares).
+- **Acessibilidade**: `aria-label` nos botões de ícone, `role` nos feedbacks, `aria-modal`/`aria-label` no modal e fechamento por Esc.
+- **Estado vazio de lojas**: o botão "Criar primeira loja" agora abre o modal de cadastro (`/dashboard?nova=1` → `CreateLojaForm` com `initialOpen`), em vez de apenas recarregar a página.
+
+#### 5.36 Fluxo do usuário "somente painel" ✅
+- **Problema**: usuário com apenas `painel.visualizar` caía em `/dashboard` vazio.
+- **Decisão**: encaminhar para o painel público da loja vinculada.
+- **Implementado**:
+  - [`web/src/lib/auth/actions.ts`](../web/src/lib/auth/actions.ts): login redireciona gestores → `/dashboard`, operadores (`ticket.operar`) → `/operacao` e somente painel → `/painel`.
+  - [`web/src/app/dashboard/page.tsx`](../web/src/app/dashboard/page.tsx): quem não gerencia lojas/praças/usuários é encaminhado para `/operacao` ou `/painel`.
+  - [`web/src/app/painel/page.tsx`](../web/src/app/painel/page.tsx): redireciona para `/publico/painel/{lojaId}`; sem loja vinculada mostra mensagem (evita loop com `/dashboard`).
+  - [`SidebarNav`](../web/src/components/dashboard/SidebarNav.tsx): itens "Operação" (`ticket.operar`) e "Painel" (`painel.visualizar` + loja vinculada).
+- **Teste**: [`e2e/tests/painel.spec.ts`](../e2e/tests/painel.spec.ts) — cria um usuário PAINEL via API, loga pela UI e valida o redirect para `/publico/painel/{lojaId}` (e que `/dashboard` devolve para o painel).
+
+### 2.18 Sessão 2026-11-28 (continuação) — Painel público para TV
+
+#### 5.37 Painel público otimizado para TV ✅
+- **Problema**: os títulos dos cards saíam **pretos** (o seletor global `h1..h6`, sem layer, vencia `text-white`) e o painel era pequeno para exibição em TV.
+- **Correção de CSS** ([`globals.css`](../web/src/app/globals.css)): estilos base movidos para `@layer base` e removido o `color` do seletor de headings (herda do `body`), permitindo que utilities como `text-white` vençam.
+- **Títulos dos cards** ([`PublicPanelClient`](../web/src/components/public/PublicPanelClient.tsx)): brancos, `uppercase`, `font-extrabold` e `text-shadow` cinza (`rgba(71,85,105,0.75)`).
+- **Escala para TV**: tamanhos com `clamp()` (título da loja, títulos das praças, números das senhas, badge CHAMADO, relógio e rodapé), grid `minmax(340px,1fr)` e mais espaçamento.
+- **Cabeçalho compacto**: removida a sobrancelha "Chamada de Praças"; fica só o nome do restaurante (uppercase, com sombra cinza), menor, para não competir com os cards.
+- **Duas colunas por praça**: os tickets preenchem a coluna esquerda de cima para baixo e só então a direita (`grid-auto-flow: column` com `gridTemplateRows` calculado), dobrando a capacidade sem aumentar a altura.
+- **Ticket compacto**: número à esquerda e badge `CHAMADO` à direita na mesma linha, com o horário abaixo — card mais largo e mais baixo; tamanho do número adaptativo (até 4 grandes; 5–8 médios; 9+ menores).
+- **Fuso/hidratação**: `formatTimeInOperationTimezone()` em [`web/src/lib/date.ts`](../web/src/lib/date.ts) formata horários no fuso da operação (evita divergência SSR/cliente e hydration mismatch); usado no painel e na operação.
+- **Fontes**: CSP de `font-src` passou a permitir `https://fonts.gstatic.com` ([`local.conf`](../nginx/conf.d/local.conf), [`chamada-pracas.conf`](../nginx/conf.d/chamada-pracas.conf)) e a URL do Open Sans foi atualizada (v44), corrigindo o 404 e aplicando Poppins/Open Sans.
+- **Validação**: screenshot em 1920×1080 sem erros de console; E2E 4/4.
+
+### 2.19 Sessão 2026-11-28 (continuação) — Edição de empresa e perfil do super-admin
+
+#### 5.38 Editar empresa ✅
+- **Backend**: `PATCH /api/v1/empresas/{id}` ([`internal/handler/empresa.go`](../internal/handler/empresa.go)) passou a aceitar `nome`, `cnpj` e `ativo` (todos opcionais, campos ausentes preservados), com validação de CNPJ, conflito 409 e auditoria `empresa.atualizar`.
+- **Frontend**: botão "Editar" em cada linha da tabela de empresas ([`EmpresasAdmin`](../web/src/components/plataforma/EmpresasAdmin.tsx)) abre um modal com nome/CNPJ; atualização otimista do estado.
+- **Administrador da empresa**: o mesmo modal carrega o admin (papel ADMIN global) via `GET /api/v1/empresas/{id}/admin` e permite editar nome/e-mail/senha via `PATCH /api/v1/empresas/{id}/admin` (ambos exigem `AuthorizePlatformAdmin`; a senha só muda quando informada).
+
+#### 5.39 Perfil do super-admin ✅
+- **Frontend**: card "Meu perfil (super-admin)" em [`/plataforma`](../web/src/app/plataforma/page.tsx) ([`PerfilSuperAdmin`](../web/src/components/plataforma/PerfilSuperAdmin.tsx)) para editar nome, e-mail e senha do próprio super-admin (reusa `PATCH /api/v1/usuarios/{id}`).
+
+#### Super-admin `agenor@intelligate.com.br` ✅
+- O seed ([`cmd/seed/main.go`](../cmd/seed/main.go)) garante dois super-admins de dev: `admin@demo.chamada-pracas.local` e `agenor@intelligate.com.br`. Contas já existentes em outra empresa recebem apenas `is_platform_admin = true` + papel ADMIN da própria empresa (senha preservada); a conta demo tem a senha redefinida por `DEV_SEED_ADMIN_PASSWORD`.
+- **Teste**: E2E [`plataforma.spec.ts`](../e2e/tests/plataforma.spec.ts) cobre a edição da empresa e a presença do card de perfil.
+
+#### 5.40 Empresa da plataforma oculta ✅
+- `GET /api/v1/empresas` ([`internal/handler/empresa.go`](../internal/handler/empresa.go)) passou a **excluir a empresa do próprio super-admin** (o tenant da plataforma). O super-admin gerencia os outros tenants; a lista fica vazia quando não há empresas cadastradas.
+- **Reset do ambiente de dev (2026-11-28)**: banco limpo para testes do zero — 0 lojas/praças/tickets e 0 empresas gerenciadas. A empresa dos super-admins foi renomeada para "Plataforma" e mantém apenas `admin@demo.chamada-pracas.local` e `agenor@intelligate.com.br` (ambos `is_platform_admin`).
+- Para restaurar os dados de demo/E2E, rode o seed (recria `LOJA01`/`Bebidas`/`Cozinha` sob a empresa "Plataforma").
 
 ---
 
@@ -545,6 +615,14 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 28. ~~5.21 load test~~ ✅ (k6 em `loadtest/`; 100 VUs/5min)
 29. ~~5.17 evolução~~ ✅ (dashboard Grafana + alertas em `observability/`)
 
+### Sprint E — Experiência de uso (concluído)
+30. ~~5.35 UI/UX padronizada~~ ✅ (primitivas em `web/src/components/ui/`)
+31. ~~5.36 fluxo do usuário PAINEL~~ ✅ (login/dashboard → `/painel` → painel público)
+32. ~~README/RESUMO alinhados~~ ✅ (stack, cookies, migrations e validação atuais)
+33. ~~5.37 painel público para TV~~ ✅ (títulos brancos/uppercase, escala em `clamp()`, fontes e fuso)
+34. ~~5.38 editar empresa~~ ✅ (nome/CNPJ/ativo via PATCH + modal na plataforma)
+35. ~~5.39 perfil do super-admin~~ ✅ (card "Meu perfil" em `/plataforma`)
+
 ---
 
 ## 7. Comandos de verificação (obrigatórios antes de entregar)
@@ -593,6 +671,7 @@ curl -sk -b /tmp/cj.txt -o /dev/null -w "%{http_code}\n" https://localhost:8443/
 8. ~~`docker-compose.local.yml`: espelhar produção ou ser dev?~~ → **validação de produção** (`ENV=production`, imagens finais), documentado no README.
 9. ~~`AuthorizeLojaRead`: validar `loja.Ativo` dentro do método?~~ → **não**; escopo puro, atividade exigida nos fluxos que precisam de loja ativa.
 10. ~~SSE multi-instância (5.7): Redis pub/sub por loja ou sticky sessions no nginx?~~ → **Redis pub/sub** (opcional via `REDIS_URL`), seq global por `INCR` e fallback in-memory para instância única.
+11. ~~Usuário com apenas `painel.visualizar`: qual destino após o login?~~ → **`/painel`**, que encaminha para o painel público da loja vinculada; sem loja, mostra mensagem orientando o admin.
 
 ### Em aberto
 (nenhuma decisão pendente)

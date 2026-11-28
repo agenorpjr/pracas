@@ -16,7 +16,6 @@ Stack: Go 1.26 + Chi + pgx/v5 + sqlc + zerolog + Prometheus client | Next.js 16 
 ## Instrução de execução
 
 - Execute as tarefas da seção "Tarefas sugeridas" **na ordem**, começando pela 1, salvo se o usuário indicar outra prioridade.
-- A tarefa 1 (E2E) é **opcional**; se o usuário não quiser rodar a suíte, pule para a 2.
 - Ao concluir cada item: rode a validação obrigatória, atualize `plans/plano-execucao-continuidade.md` (2.8/6/8) e faça commit em português (`tipo(escopo): descricao`).
 - Não refaça o que já está pronto (seção "O que já está pronto").
 - Antes de qualquer operação destrutiva no banco (apagar empresas/lojas/usuários), **confirme com o usuário**.
@@ -32,7 +31,7 @@ Stack: Go 1.26 + Chi + pgx/v5 + sqlc + zerolog + Prometheus client | Next.js 16 
   - `d750361` feat(web): padronizar UI das telas internas e painel da TV
 - Migrations aplicadas até **000016**.
 - Banco de dev **limpo para testes do zero**: 1 empresa `Plataforma` (CNPJ `00.000.000/0001-00`, **oculta** da lista), 2 super-admins (`admin@demo.chamada-pracas.local` / `DevSenhaForte123` e `agenor@intelligate.com.br` com senha preservada), **0 lojas/praças/tickets**.
-- Os specs E2E de fluxo/operador/painel dependem da loja demo (`LOJA01`/`Bebidas`); para rodá-los, reexecute o seed (recria sob a empresa "Plataforma").
+- Os specs E2E de fluxo/operador/painel ainda dependem da loja demo (`LOJA01`/`Bebidas`); a **tarefa 1** da próxima janela remove essa dependência (setup via API).
 
 ## O que já está pronto (não refazer)
 
@@ -48,7 +47,7 @@ Stack: Go 1.26 + Chi + pgx/v5 + sqlc + zerolog + Prometheus client | Next.js 16 
 
 ## Tarefas sugeridas para a próxima janela
 
-1. **E2E (opcional, só para rodar a suíte)**: os specs de fluxo/operador/painel dependem da loja demo (`LOJA01`/`Bebidas`). Se quiser rodá-los, reexecute o seed ou crie um seed dedicado a E2E. **Não é necessário para o produto nem para testes manuais** — dá para criar empresas/lojas/praças do zero pela UI.
+1. **Tornar o E2E independente do seed** (prioridade): hoje os specs de fluxo/operador/painel dependem da loja demo (`LOJA01`/`Bebidas`). No setup de cada spec, criar **empresa + admin + loja + praça via API** (usando o super-admin) e limpar ao final, em vez de depender do seed. Critério de aceite: `cd e2e && npx playwright test` **4/4 verde** com o banco sem dados de demo (só a empresa "Plataforma" e os super-admins).
 2. **CI (GitHub Actions)**: `go build/vet/test -race`, `tsc --noEmit`, `lint`, E2E (com stack de dev) e k6 smoke.
 3. **Alertmanager** para as regras de `observability/prometheus/alerts.yml`.
 4. **TTL** das chaves `chamada_pracas:sse:seq:*` no Redis.

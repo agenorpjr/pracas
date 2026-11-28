@@ -133,7 +133,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.17 Observabilidade | ✅ | `/metrics` (Prometheus) com latência/status por rota, clientes SSE, tickets criados; `METRICS_TOKEN` opcional |
 | 5.18 Auditoria | ✅ | tabela `audit_logs` + `internal/audit` (login/logout, cancelamento, loja/praça/usuário) |
 | 5.19 OpenAPI | ✅ | `api/openapi.yaml` embutido, servido em `/openapi.yaml` + `/docs` |
-| 5.20 Testes E2E | ❌ | sem Playwright |
+| 5.20 Testes E2E | ✅ | Playwright em `e2e/`; fluxo login→dashboard→operação→painel SSE→histórico |
 | 5.21 Load testing | ❌ | sem k6 |
 | 5.22 Coluna `sequencia` | ✅ | migration `000012` + `GetNextSenhaNumberTyped` |
 | 5.23 `ListTickets` total | ✅ | migration `000013` (índice de paginação + parcial de ABERTO) |
@@ -150,9 +150,8 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.34 `Makefile` migrate | ✅ | usa `DATABASE_URL` do ambiente com fallback para `.env` |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-1. **5.20** testes E2E (Playwright): login → dashboard → operar praça → painel SSE → histórico.
-2. **5.21** load test (k6): 100 VUs por 5 min em API + SSE.
-3. **5.17 (evolução)** dashboard Grafana e alertas sobre `/metrics`.
+1. **5.21** load test (k6): 100 VUs por 5 min em API + SSE.
+2. **5.17 (evolução)** dashboard Grafana e alertas sobre `/metrics`.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -239,6 +238,14 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - [`internal/handler/health.go`](../internal/handler/health.go): `/ready` faz `Ping` no bus (Redis quando configurado).
 - Compose: serviço `redis` em dev (efêmero) e prod (AOF + volume `redis_data`); `REDIS_URL` no `api`.
 - **Testes**: [`internal/events/bus_test.go`](../internal/events/bus_test.go) — `TestRedisBusDeliversAcrossInstances` (duas instâncias recebem o mesmo evento), `TestRedisBusCurrentSeqIsGlobal`, `TestRedisBusDoesNotDoubleDeliverOwnEvent`, `TestRedisBusSeqIsMonotonicAcrossInstances` e `TestRedisBusRealRedis` (gated por `TEST_REDIS_URL`, validado contra o Redis do stack de dev).
+
+### 2.13 Sessão 2026-11-28 (continuação) — 5.20 Testes E2E
+
+#### 5.20 Testes E2E (Playwright) ✅
+- Projeto isolado em [`e2e/`](../e2e) (não interfere no build do Next): [`playwright.config.ts`](../e2e/playwright.config.ts) com `baseURL` `https://localhost:8443` e `ignoreHTTPSErrors: true` (cert self-signed).
+- [`e2e/tests/flow.spec.ts`](../e2e/tests/flow.spec.ts): setup via API (login + descoberta de loja/praça demo + criação de comanda ABERTA, já que o seed não cria tickets) e fluxo completo na UI — login (Server Action) → dashboard → operação da praça → chamar comanda → painel público recebendo o evento via SSE → histórico.
+- Aguarda o badge "Conectado" antes de preencher o formulário controlado (evita reset de hidratação).
+- Execução: `cd e2e && npm install && npx playwright install chromium && npx playwright test`. Documentado em [`e2e/README.md`](../e2e/README.md).
 
 ---
 
@@ -504,7 +511,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 24. ~~5.17 métricas~~ ✅
 25. ~~5.18 auditoria~~ ✅
 26. ~~5.19 OpenAPI~~ ✅
-27. 5.20 E2E ❌
+27. ~~5.20 E2E~~ ✅ (Playwright em `e2e/`)
 28. 5.21 load test ❌
 
 ---

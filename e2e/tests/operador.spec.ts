@@ -57,7 +57,8 @@ test("operador: redirect para /operacao e edição completa pelo admin", async (
   await page.fill("#login-email", ADMIN_EMAIL);
   await page.fill("#login-password", ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await page.waitForURL("**/dashboard");
+  // O admin demo é super-admin de plataforma: o login cai em /plataforma.
+  await page.waitForURL("**/plataforma");
 
   // 3. Edita o operador: papel, loja e praças aparecem e podem ser alterados.
   await page.goto("/dashboard/usuarios");

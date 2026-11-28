@@ -1,9 +1,12 @@
 # Testes E2E (Playwright)
 
 Suíte de ponta a ponta do Chamada Praças, executada contra o **stack de dev**
-(`docker-compose.dev.yml`). Cobre o fluxo:
+(`docker-compose.dev.yml`). Cobre os fluxos:
 
-`login → dashboard → operar praça → painel SSE → histórico`
+- `login → dashboard → operar praça → painel SSE → histórico`
+- `super-admin → /plataforma → cria empresa + admin`
+- `operador → /operacao` e edição completa pelo admin
+- `somente painel → /painel → painel público da loja`
 
 ## Pré-requisitos
 
@@ -48,3 +51,8 @@ O certificado self-signed é aceito via `ignoreHTTPSErrors: true`.
   entrega do evento no painel via SSE e a presença no histórico.
 - [`tests/plataforma.spec.ts`](./tests/plataforma.spec.ts) — super-admin cria
   uma empresa + o administrador dela pela área `/plataforma`.
+- [`tests/operador.spec.ts`](./tests/operador.spec.ts) — operador é redirecionado
+  para `/operacao` e o admin edita papel, loja e praças do usuário.
+- [`tests/painel.spec.ts`](./tests/painel.spec.ts) — usuário com apenas
+  `painel.visualizar` cai no painel público da loja vinculada (e `/dashboard`
+  devolve para ele).

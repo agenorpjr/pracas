@@ -77,7 +77,9 @@ test("fluxo completo: login → dashboard → operação → painel SSE → hist
   await page.fill("#login-email", ADMIN_EMAIL);
   await page.fill("#login-password", ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await page.waitForURL("**/dashboard");
+  // O admin demo é super-admin de plataforma: o login cai em /plataforma.
+  await page.waitForURL("**/plataforma");
+  await page.goto("/dashboard");
 
   // 2. Dashboard lista a loja demo.
   await expect(page.getByRole("heading", { name: "Lojas", level: 1 })).toBeVisible();

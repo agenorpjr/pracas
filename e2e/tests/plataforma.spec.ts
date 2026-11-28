@@ -26,7 +26,13 @@ test("plataforma: super-admin cria empresa + admin", async ({ page }) => {
   await page.fill("#login-email", ADMIN_EMAIL);
   await page.fill("#login-password", ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await page.waitForURL("**/dashboard");
+  // Super-admin cai direto na área de plataforma.
+  await page.waitForURL("**/plataforma");
+
+  // O super-admin gerencia empresas, não lojas/praças: o menu não expõe
+  // "Lojas" (nem "Operação"/"Painel") para essa conta.
+  await expect(page.getByRole("link", { name: "Lojas" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Operação" })).toHaveCount(0);
 
   // O item "Plataforma" só aparece para o super-admin.
   await page.getByRole("link", { name: "Plataforma" }).click();
@@ -47,4 +53,28 @@ test("plataforma: super-admin cria empresa + admin", async ({ page }) => {
 
   await expect(page.getByRole("status")).toContainText(nomeEmpresa);
   await expect(page.getByRole("cell", { name: nomeEmpresa })).toBeVisible();
+
+  // Edita a empresa criada pelo botão "Editar".
+  const row = page.getByRole("row", { name: new RegExp(nomeEmpresa) });
+  await row.getByRole("button", { name: "Editar" }).click();
+  const dialog = page.getByRole("dialog", { name: "Editar empresa" });
+  await dialog.locator("input").first().fill(`${nomeEmpresa} Editada`);
+
+  // O mesmo modal edita o administrador da empresa.
+  await expect(dialog.getByLabel("Nome", { exact: true })).toHaveValue("Admin E2E");
+  await dialog.getByLabel("Nome", { exact: true }).fill("Admin E2E Editado");
+  await dialog.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByRole("cell", { name: `${nomeEmpresa} Editada` })).toBeVisible();
+
+  // Reabre para conferir o nome do admin persistido.
+  await page
+    .getByRole("row", { name: new RegExp(`${nomeEmpresa} Editada`) })
+    .getByRole("button", { name: "Editar" })
+    .click();
+  const dialog2 = page.getByRole("dialog", { name: "Editar empresa" });
+  await expect(dialog2.getByLabel("Nome", { exact: true })).toHaveValue("Admin E2E Editado");
+  await dialog2.getByRole("button", { name: "Cancelar" }).click();
+
+  // O super-admin também edita o próprio perfil.
+  await expect(page.getByText("Meu perfil (super-admin)")).toBeVisible();
 });

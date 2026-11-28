@@ -273,42 +273,64 @@ func (s *AuthorizationService) AuthorizePainelRead(ctx context.Context, usuarioI
 	return loja, nil
 }
 
-// CanOperarPraca verifica se o usuário pode operar (chamar/rechamar/retirar) na praça especificada
-func (s *AuthorizationService) CanOperarPraca(ctx context.Context, usuarioID, pracaID uuid.UUID) (*PracaAccessResult, error) {
-	result := &PracaAccessResult{Allowed: false}
+// explicitLinkChecker resolve, sob demanda, se o usuário tem vínculo em
+// usuario_pracas com a praça avaliada. É lazy para preservar o custo de query
+// do fluxo original (só consulta quando a política chega nessa etapa).
+type explicitLinkChecker func(ctx context.Context) (bool, error)
 
-	// 1. Buscar usuário e validar ativo
+// PracaAccessBatch carrega uma única vez usuário e permissões para avaliar
+// várias praças, eliminando o N+1 de ListMinhasPracasOperacionais (5.8).
+// Lojas e empresas são carregadas sob demanda e memorizadas por ID.
+type PracaAccessBatch struct {
+	q        querier.Querier
+	usuario  querier.Usuario
+	papeis   []querier.GetUsuarioPapeisWithPermissoesRow
+	lojas    map[uuid.UUID]querier.Loja
+	empresas map[uuid.UUID]querier.Empresa
+}
+
+// LoadPracaAccessBatch carrega usuário e permissões uma única vez.
+func (s *AuthorizationService) LoadPracaAccessBatch(ctx context.Context, usuarioID uuid.UUID) (*PracaAccessBatch, error) {
 	usuario, err := s.q.GetUsuario(ctx, usuarioID)
 	if err != nil {
-		log.Debug().Err(err).Str("usuario_id", usuarioID.String()).Msg("Usuario nao encontrado")
-		result.Reason = "usuario nao encontrado"
-		return result, err
+		return nil, err
 	}
 	if !usuario.Ativo {
-		result.Reason = "usuario inativo"
-		return result, ErrUsuarioInativo
+		return nil, ErrUsuarioInativo
 	}
-	result.Usuario = &usuario
-
-	// 2. Buscar praça e validar ativa
-	praca, err := s.q.GetPraca(ctx, pracaID)
+	papeis, err := s.q.GetUsuarioPapeisWithPermissoes(ctx, usuarioID)
 	if err != nil {
-		log.Debug().Err(err).Str("praca_id", pracaID.String()).Msg("Praca nao encontrada")
-		result.Reason = "praca nao encontrada"
-		return result, err
+		return nil, err
 	}
+	return &PracaAccessBatch{
+		q:        s.q,
+		usuario:  usuario,
+		papeis:   papeis,
+		lojas:    make(map[uuid.UUID]querier.Loja),
+		empresas: make(map[uuid.UUID]querier.Empresa),
+	}, nil
+}
+
+// Evaluate aplica a política de operação a uma praça usando os dados já
+// carregados. A ordem das verificações é a mesma de CanOperarPraca.
+func (b *PracaAccessBatch) Evaluate(ctx context.Context, praca querier.Praca, link explicitLinkChecker) (*PracaAccessResult, error) {
+	result := &PracaAccessResult{Allowed: false, Praca: &praca, Usuario: &b.usuario}
+
 	if !praca.Ativa {
 		result.Reason = "praca inativa"
 		return result, ErrPracaInativa
 	}
-	result.Praca = &praca
 
-	// 3. Buscar loja da praça e validar ativa
-	loja, err := s.q.GetLoja(ctx, praca.LojaID)
-	if err != nil {
-		log.Debug().Err(err).Str("loja_id", praca.LojaID.String()).Msg("Loja nao encontrada")
-		result.Reason = "loja nao encontrada"
-		return result, err
+	loja, ok := b.lojas[praca.LojaID]
+	if !ok {
+		loaded, err := b.q.GetLoja(ctx, praca.LojaID)
+		if err != nil {
+			log.Debug().Err(err).Str("loja_id", praca.LojaID.String()).Msg("Loja nao encontrada")
+			result.Reason = "loja nao encontrada"
+			return result, err
+		}
+		b.lojas[praca.LojaID] = loaded
+		loja = loaded
 	}
 	if !loja.Ativo {
 		result.Reason = "loja inativa"
@@ -316,78 +338,65 @@ func (s *AuthorizationService) CanOperarPraca(ctx context.Context, usuarioID, pr
 	}
 	result.Loja = &loja
 
-	// 4. Buscar empresa da loja e validar ativa
-	empresaRow, err := s.q.GetEmpresa(ctx, loja.EmpresaID)
-	if err != nil {
-		log.Debug().Err(err).Str("empresa_id", loja.EmpresaID.String()).Msg("Empresa nao encontrada")
-		result.Reason = "empresa nao encontrada"
-		return result, err
+	empresa, ok := b.empresas[loja.EmpresaID]
+	if !ok {
+		row, err := b.q.GetEmpresa(ctx, loja.EmpresaID)
+		if err != nil {
+			log.Debug().Err(err).Str("empresa_id", loja.EmpresaID.String()).Msg("Empresa nao encontrada")
+			result.Reason = "empresa nao encontrada"
+			return result, err
+		}
+		empresa = querier.Empresa{
+			ID:           row.ID,
+			Nome:         row.Nome,
+			Cnpj:         row.Cnpj,
+			Codigo:       row.Codigo,
+			Ativo:        row.Ativo,
+			CriadoEm:     row.CriadoEm,
+			AtualizadoEm: row.AtualizadoEm,
+		}
+		b.empresas[loja.EmpresaID] = empresa
 	}
-	if !empresaRow.Ativo {
+	if !empresa.Ativo {
 		result.Reason = "empresa inativa"
 		return result, ErrEmpresaInativa
 	}
-	empresa := querier.Empresa{
-		ID:           empresaRow.ID,
-		Nome:         empresaRow.Nome,
-		Cnpj:         empresaRow.Cnpj,
-		Codigo:       empresaRow.Codigo,
-		Ativo:        empresaRow.Ativo,
-		CriadoEm:     empresaRow.CriadoEm,
-		AtualizadoEm: empresaRow.AtualizadoEm,
-	}
 	result.Empresa = &empresa
 
-	// 5. Verificar se usuário pertence à mesma empresa (regra fundamental)
-	if usuario.EmpresaID != empresa.ID {
+	if b.usuario.EmpresaID != empresa.ID {
 		result.Reason = "usuario e praca de empresas diferentes"
 		return result, ErrEmpresaDiferente
 	}
 
-	// 6. Verificar restrição de usuarios.loja_id (se definido, restringe àquela loja)
-	if usuario.LojaID.Valid && usuario.LojaID.Bytes != loja.ID {
+	if b.usuario.LojaID.Valid && b.usuario.LojaID.Bytes != loja.ID {
 		result.Reason = "usuario restrito a outra loja"
 		return result, ErrLojaRestricao
 	}
 
-	// 7. Buscar papéis e permissões do usuário (com escopo de loja)
-	papeisPermissoes, err := s.q.GetUsuarioPapeisWithPermissoes(ctx, usuarioID)
-	if err != nil {
-		log.Error().Err(err).Str("usuario_id", usuarioID.String()).Msg("Erro ao buscar papéis/permissões")
-		result.Reason = "erro ao buscar permissoes"
-		return result, err
-	}
-
-	// 8. Classificar papéis: ADMIN (pelo nome) vs funcionário (ticket.operar)
 	isAdminGlobal := false
 	isAdminLoja := false
 	hasTicketOperarGlobal := false
 	hasTicketOperarLoja := false
 
-	for _, pp := range papeisPermissoes {
+	for _, pp := range b.papeis {
 		if pp.PapelID == uuid.Nil {
 			continue
 		}
 
-		isAdmin := pp.PapelNome == papelAdminNome
-
-		if isAdmin {
+		if pp.PapelNome == papelAdminNome {
 			if !pp.LojaID.Valid {
 				isAdminGlobal = true
 			} else if pp.LojaID.Bytes == loja.ID {
 				isAdminLoja = true
 			}
-			// ADMIN escopado em outra loja não concede acesso a esta praça
 			continue
 		}
-		// Não-ADMIN: verificar ticket.operar
 		if pp.PermissaoChave == "ticket.operar" {
 			if !pp.LojaID.Valid {
 				hasTicketOperarGlobal = true
 			} else if pp.LojaID.Bytes == loja.ID {
 				hasTicketOperarLoja = true
 			}
-			// ticket.operar escopado em outra loja não concede acesso a esta praça
 		}
 	}
 
@@ -396,37 +405,24 @@ func (s *AuthorizationService) CanOperarPraca(ctx context.Context, usuarioID, pr
 	result.HasTicketOperarGlobal = hasTicketOperarGlobal
 	result.HasTicketOperarLoja = hasTicketOperarLoja
 
-	// 9. Aplicar política de autorização
-
-	// Admin global: acesso a todas as praças da empresa
 	if isAdminGlobal {
 		result.Allowed = true
 		result.Reason = "admin global na empresa (papel ADMIN)"
 		return result, nil
 	}
 
-	// Admin de loja: acesso a todas as praças da loja (dentro do escopo administrativo)
 	if isAdminLoja {
 		result.Allowed = true
 		result.Reason = "admin de loja no escopo administrativo (papel ADMIN)"
 		return result, nil
 	}
 
-	// Funcionário (não-ADMIN): precisa de TODAS as condições:
-	// - ticket.operar concedida globalmente na empresa OU na loja exata da praça
-	// - vínculo explícito usuario_pracas para a praça
-	hasTicketOperarValida := hasTicketOperarGlobal || hasTicketOperarLoja
-
-	if !hasTicketOperarValida {
+	if !hasTicketOperarGlobal && !hasTicketOperarLoja {
 		result.Reason = "funcionario sem ticket.operar no escopo alvo (empresa ou loja da praca)"
 		return result, ErrSemPermissaoOperar
 	}
 
-	// Verificar vínculo explícito
-	hasExplicitLink, err := s.q.CheckUsuarioPraca(ctx, querier.CheckUsuarioPracaParams{
-		UsuarioID: usuarioID,
-		PracaID:   pracaID,
-	})
+	hasExplicitLink, err := link(ctx)
 	if err != nil {
 		log.Error().Err(err).Msg("Erro ao verificar vinculo usuario-praca")
 		result.Reason = "erro ao verificar vinculo"
@@ -440,10 +436,42 @@ func (s *AuthorizationService) CanOperarPraca(ctx context.Context, usuarioID, pr
 		return result, ErrSemVinculoPraca
 	}
 
-	// Todas as condições satisfeitas
 	result.Allowed = true
 	result.Reason = "funcionario com ticket.operar no escopo alvo e vinculo explicito"
 	return result, nil
+}
+
+// CanOperarPraca verifica se o usuário pode operar (chamar/rechamar/retirar) na praça especificada
+func (s *AuthorizationService) CanOperarPraca(ctx context.Context, usuarioID, pracaID uuid.UUID) (*PracaAccessResult, error) {
+	result := &PracaAccessResult{Allowed: false}
+
+	// 1. Buscar usuário e validar ativo
+	batch, err := s.LoadPracaAccessBatch(ctx, usuarioID)
+	if err != nil {
+		if errors.Is(err, ErrUsuarioInativo) {
+			result.Reason = "usuario inativo"
+		} else {
+			log.Debug().Err(err).Str("usuario_id", usuarioID.String()).Msg("Usuario nao encontrado")
+			result.Reason = "usuario nao encontrado"
+		}
+		return result, err
+	}
+
+	// 2. Buscar praça e validar ativa
+	praca, err := s.q.GetPraca(ctx, pracaID)
+	if err != nil {
+		log.Debug().Err(err).Str("praca_id", pracaID.String()).Msg("Praca nao encontrada")
+		result.Reason = "praca nao encontrada"
+		return result, err
+	}
+
+	// 3. Avaliar a política; o vínculo explícito é consultado só quando necessário.
+	return batch.Evaluate(ctx, praca, func(ctx context.Context) (bool, error) {
+		return s.q.CheckUsuarioPraca(ctx, querier.CheckUsuarioPracaParams{
+			UsuarioID: usuarioID,
+			PracaID:   pracaID,
+		})
+	})
 }
 
 // CanListPracasInLoja verifica quais praças o usuário pode acessar em uma loja

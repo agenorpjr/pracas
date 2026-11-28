@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -76,9 +77,25 @@ func (h *Handler) ListMinhasPracasOperacionais(w http.ResponseWriter, r *http.Re
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
+
+	// 5.8: carrega usuário e permissões uma única vez e avalia cada praça em
+	// memória. Antes, CanOperarPraca fazia ~5 queries por praça (N+1).
+	batch, err := h.authSvc.LoadPracaAccessBatch(r.Context(), claims.UsuarioID)
+	if err != nil {
+		if errors.Is(err, auth.ErrUsuarioInativo) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to load operator access context")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	// As praças vieram de usuario_pracas, então o vínculo explícito é verdadeiro.
+	linked := func(context.Context) (bool, error) { return true, nil }
+
 	response := make([]PracaOperacionalDisponivelResponse, 0, len(pracas))
 	for _, praca := range pracas {
-		access, err := h.authSvc.CanOperarPraca(r.Context(), claims.UsuarioID, praca.ID)
+		access, err := batch.Evaluate(r.Context(), praca, linked)
 		if err != nil {
 			if errors.Is(err, auth.ErrUsuarioInativo) || errors.Is(err, auth.ErrPracaInativa) ||
 				errors.Is(err, auth.ErrLojaInativa) || errors.Is(err, auth.ErrEmpresaInativa) ||

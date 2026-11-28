@@ -194,6 +194,7 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 #### Correções encontradas na validação manual
 - **`CallTicketForPraca` sem `sequencia`** ([`internal/handler/ticket.go`](../internal/handler/ticket.go)): o INSERT de ticket criado pelo fluxo "chamar" não preenchia `sequencia`, que é `NOT NULL` desde a migration `000012`. Resultado: `500` com `null value in column "sequencia"` no primeiro "chamar" de um número novo. Agora a sequência é calculada dentro da transação sob o mesmo `pg_advisory_xact_lock` por loja+dia usado em `CreateTicket`. Teste de integração de cancelamento também passou a preencher a coluna.
 - **`X-Forwarded-Host` sem porta** (ver seção 2.9): quebrava o login via Server Actions.
+- **Histórico de chamadas vazio à noite** ([`web/src/lib/date.ts`](../web/src/lib/date.ts)): o painel de operação inicializava `start_date`/`end_date` com `new Date().toISOString()`, que é UTC. Entre 21:00 e 00:00 em `America/Sao_Paulo` o navegador já aponta para o dia seguinte, enquanto `data_referencia` dos tickets é o dia local — a consulta voltava `[]`. Agora as datas usam `todayInOperationTimezone()` (mesmo fuso do `APP_TIMEZONE`) e `formatDateOnly()` evita o deslocamento de um dia ao exibir `YYYY-MM-DD`.
 
 #### 5.32/5.33/5.34 Limpeza ✅
 - Removidos `internal/handler/admin_page.go`, `static/admin.html`, `static/painel.html` e a rota `/admin` (`/admin` → 404). Teste de regressão em [`internal/handler/legacy_routes_test.go`](../internal/handler/legacy_routes_test.go).

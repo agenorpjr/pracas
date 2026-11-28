@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { usePublicPanelSnapshot } from "@/components/public/PublicPanelClient";
 import { callTicketForPracaAction, operateTicketPracaAction } from "@/lib/api/operacao-actions";
 import { getTicketHistoryByPracaAction } from "@/lib/api/lojas-actions";
+import { formatDateOnly, todayInOperationTimezone } from "@/lib/date";
 import type { ApiReadError, TicketHistoryItem, TicketPracaAction, TicketPracaLookupResponse } from "@/lib/api/types";
 import type { PublicPanelSnapshot } from "@/lib/api/public-panel-types";
 
@@ -40,8 +41,7 @@ function time(value?: string): string {
 }
 
 function formatDate(dateStr: string): string {
-  const date = new Date(dateStr);
-  return date.toLocaleDateString("pt-BR");
+  return formatDateOnly(dateStr);
 }
 
 function getStatusBadge(status: string) {
@@ -74,8 +74,10 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
   const [history, setHistory] = useState<TicketHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<ApiReadError | undefined>();
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().split("T")[0]);
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().split("T")[0]);
+  // O "hoje" do histórico é o dia da operação (America/Sao_Paulo), não o dia
+  // UTC: entre 21:00 e 00:00 local o ISO do navegador já aponta para amanhã.
+  const [startDate, setStartDate] = useState(() => todayInOperationTimezone());
+  const [endDate, setEndDate] = useState(() => todayInOperationTimezone());
 
   const callTicket = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

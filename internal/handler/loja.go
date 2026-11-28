@@ -24,6 +24,28 @@ type CreateLojaRequest struct {
 	Ativo *bool `json:"ativo,omitempty"`
 }
 
+// Limites alinhados ao schema (lojas.nome VARCHAR(255), lojas.codigo VARCHAR(50)).
+// Validar aqui devolve 400 com mensagem clara em vez de 500 do Postgres.
+const (
+	maxLojaNomeLen   = 255
+	maxLojaCodigoLen = 50
+)
+
+// validateLojaInput valida nome/codigo de loja. Retorna mensagem de erro
+// pronta para o cliente ou string vazia quando a entrada é válida.
+func validateLojaInput(nome, codigo string) string {
+	if nome == "" || codigo == "" {
+		return "Nome and codigo are required"
+	}
+	if len(nome) > maxLojaNomeLen {
+		return "Nome must be at most 255 characters"
+	}
+	if len(codigo) > maxLojaCodigoLen {
+		return "Codigo must be at most 50 characters"
+	}
+	return ""
+}
+
 func toLojaResponse(l querier.Loja) LojaResponse {
 	return LojaResponse{
 		ID:           l.ID,
@@ -102,8 +124,8 @@ func (h *Handler) CreateLoja(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Nome == "" || req.Codigo == "" {
-		http.Error(w, "Nome and codigo are required", http.StatusBadRequest)
+	if msg := validateLojaInput(req.Nome, req.Codigo); msg != "" {
+		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
 
@@ -122,6 +144,12 @@ func (h *Handler) CreateLoja(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to create loja", http.StatusInternalServerError)
 		return
 	}
+
+	lojaID := loja.ID
+	h.recordAuditFromRequest(r, "loja.criar", "loja", &lojaID, map[string]any{
+		"nome":   loja.Nome,
+		"codigo": loja.Codigo,
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -251,8 +279,8 @@ func (h *Handler) UpdateLoja(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Nome == "" || req.Codigo == "" {
-		http.Error(w, "Nome and codigo are required", http.StatusBadRequest)
+	if msg := validateLojaInput(req.Nome, req.Codigo); msg != "" {
+		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
 
@@ -369,6 +397,12 @@ func (h *Handler) DeleteLoja(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to delete loja", http.StatusInternalServerError)
 		return
 	}
+
+	auditLojaID := loja.ID
+	h.recordAuditFromRequest(r, "loja.desativar", "loja", &auditLojaID, map[string]any{
+		"nome":   loja.Nome,
+		"codigo": loja.Codigo,
+	})
 
 	w.WriteHeader(http.StatusNoContent)
 }

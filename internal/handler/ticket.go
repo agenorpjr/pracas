@@ -282,6 +282,8 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		h.Metrics().TicketCreated()
+
 		// Return full ticket with pracas
 		h.writeTicketResponse(w, r, ticketID)
 		return
@@ -317,6 +319,8 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
+	h.Metrics().TicketCreated()
 
 	// Return full ticket with pracas
 	h.writeTicketResponse(w, r, ticket.ID)
@@ -790,27 +794,32 @@ func (h *Handler) GetTicketHistoryByPraca(w http.ResponseWriter, r *http.Request
 	startDateStr := r.URL.Query().Get("start_date")
 	endDateStr := r.URL.Query().Get("end_date")
 
-	var startDate, endDate pgtype.Date
 	today := h.today()
+	startDate := today
+	endDate := today
 
 	if startDateStr != "" {
-		if t, err := time.Parse("2006-01-02", startDateStr); err == nil {
-			startDate = pgtype.Date{Time: t, Valid: true}
-		} else {
-			startDate = today
+		t, err := time.Parse("2006-01-02", startDateStr)
+		if err != nil {
+			http.Error(w, "start_date must be in YYYY-MM-DD format", http.StatusBadRequest)
+			return
 		}
-	} else {
-		startDate = today
+		startDate = pgtype.Date{Time: t, Valid: true}
 	}
 
 	if endDateStr != "" {
-		if t, err := time.Parse("2006-01-02", endDateStr); err == nil {
-			endDate = pgtype.Date{Time: t, Valid: true}
-		} else {
-			endDate = today
+		t, err := time.Parse("2006-01-02", endDateStr)
+		if err != nil {
+			http.Error(w, "end_date must be in YYYY-MM-DD format", http.StatusBadRequest)
+			return
 		}
-	} else {
-		endDate = today
+		endDate = pgtype.Date{Time: t, Valid: true}
+	}
+
+	// Comparação por data (YYYY-MM-DD) para não depender do fuso do parse.
+	if startDate.Time.Format("2006-01-02") > endDate.Time.Format("2006-01-02") {
+		http.Error(w, "start_date must be before or equal to end_date", http.StatusBadRequest)
+		return
 	}
 
 	// Verify access to praca
@@ -1366,6 +1375,10 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 			nil,
 			nil,
 		)
+		h.recordAuditFromRequest(r, "ticket.cancelar", "ticket", &ticketID, map[string]any{
+			"numero_senha": ticket.NumeroSenha,
+			"loja_id":      ticket.LojaID.String(),
+		})
 	}
 
 	h.writeTicketResponse(w, r, ticketID)

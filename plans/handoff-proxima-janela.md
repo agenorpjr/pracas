@@ -39,7 +39,7 @@ Stack: Go 1.26 + Chi + pgx/v5 + sqlc + zerolog + Prometheus client | Next.js 16 
 
 ## Tarefas sugeridas para a próxima janela
 
-1. **Restaurar dados de demo/E2E**: rodar o seed (ou criar um seed dedicado a E2E) e garantir a suíte 4/4 verde de novo.
+1. **E2E (opcional, só para rodar a suíte)**: os specs de fluxo/operador/painel dependem da loja demo (`LOJA01`/`Bebidas`). Se quiser rodá-los, reexecute o seed ou crie um seed dedicado a E2E. **Não é necessário para o produto nem para testes manuais** — dá para criar empresas/lojas/praças do zero pela UI.
 2. **CI (GitHub Actions)**: `go build/vet/test -race`, `tsc --noEmit`, `lint`, E2E (com stack de dev) e k6 smoke.
 3. **Alertmanager** para as regras de `observability/prometheus/alerts.yml`.
 4. **TTL** das chaves `chamada_pracas:sse:seq:*` no Redis.

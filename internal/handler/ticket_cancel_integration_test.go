@@ -82,7 +82,25 @@ func (s *TicketCancelIntegrationSuite) SetupSuite() {
 
 	s.seedData()
 
-	s.usuarioID = uuid.New()
+	// A autorização é resolvida no banco (não nos claims do JWT): o usuário
+	// precisa existir e ter o papel ADMIN global da empresa. O papel ADMIN é
+	// criado pelo trigger create_empresa_fixed_roles (migration 000011/000016).
+	usuario, err := s.q.CreateUsuario(s.ctx, querier.CreateUsuarioParams{
+		EmpresaID: s.empresaA,
+		LojaID:    pgtype.UUID{},
+		Nome:      "Admin Cancelamento",
+		Email:     "admin.cancel." + uuid.NewString()[:8] + "@teste.local",
+		SenhaHash: "hash",
+	})
+	require.NoError(s.T(), err)
+	papelAdmin, err := s.q.GetPapelByNome(s.ctx, querier.GetPapelByNomeParams{EmpresaID: s.empresaA, Nome: "ADMIN"})
+	require.NoError(s.T(), err)
+	require.NoError(s.T(), s.q.AddPapelGlobalToUsuario(s.ctx, querier.AddPapelGlobalToUsuarioParams{
+		UsuarioID: usuario.ID,
+		PapelID:   papelAdmin.ID,
+	}))
+
+	s.usuarioID = usuario.ID
 	s.token, err = jwtManager.Generate(s.usuarioID, s.empresaA, nil, []string{"ADMIN"}, []string{"ticket.gerenciar", "ticket.operar"})
 	require.NoError(s.T(), err)
 	s.claims = &auth.Claims{
@@ -132,6 +150,9 @@ func (s *TicketCancelIntegrationSuite) cleanup() {
 	lojaIDs := []uuid.UUID{s.lojaA, s.lojaB}
 	empresaIDs := []uuid.UUID{s.empresaA, s.empresaB}
 
+	// usuarios.empresa_id é FK RESTRICT: remove os usuários antes das empresas.
+	_, _ = s.db.Exec(s.ctx, `DELETE FROM usuario_papeis WHERE usuario_id IN (SELECT id FROM usuarios WHERE empresa_id = ANY($1::uuid[]))`, empresaIDs)
+	_, _ = s.db.Exec(s.ctx, `DELETE FROM usuarios WHERE empresa_id = ANY($1::uuid[])`, empresaIDs)
 	_, _ = s.db.Exec(s.ctx, `DELETE FROM pracas WHERE id = ANY($1::uuid[])`, pracaIDs)
 	_, _ = s.db.Exec(s.ctx, `DELETE FROM lojas WHERE id = ANY($1::uuid[])`, lojaIDs)
 	_, _ = s.db.Exec(s.ctx, `DELETE FROM empresas WHERE id = ANY($1::uuid[])`, empresaIDs)

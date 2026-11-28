@@ -333,17 +333,14 @@ func (s *IntegrationTestSuite) seedData() {
 	// Papel administrativo do sistema: nome "ADMIN" (papelAdminNome).
 	// O escopo (global vs loja) é determinado pelo loja_id do vínculo,
 	// não pelo nome do papel.
+	//
+	// O papel ADMIN é criado pelo trigger create_empresa_fixed_roles
+	// (migration 000011/000016) junto com a empresa, então não é criado aqui.
 	papelAdmin := uuid.New()
 	papelFuncGlobal := uuid.New()
 	papelFuncLoja := uuid.New()
 	papelFuncLoja2 := uuid.New()
 	papelViewer := uuid.New()
-
-	_, err = s.q.CreatePapel(s.ctx, querier.CreatePapelParams{
-		EmpresaID: s.empresaA,
-		Nome:      "ADMIN",
-	})
-	require.NoError(s.T(), err)
 
 	_, err = s.q.CreatePapel(s.ctx, querier.CreatePapelParams{
 		EmpresaID: s.empresaA,

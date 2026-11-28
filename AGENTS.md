@@ -88,6 +88,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 
 ```bash
 go build ./... && go vet ./... && go test -race ./...
+./scripts/test-auth-integration.sh   # Postgres descartável: 4 suítes de integração
 cd web && npx tsc --noEmit && npm run lint
 docker compose -f docker-compose.dev.yml config > /dev/null
 curl -sk https://localhost:8443/health
@@ -96,6 +97,21 @@ curl -sk -o /dev/null -w "%{http_code}\n" https://localhost:8443/docs
 curl -sk -o /dev/null -w "%{http_code}\n" https://localhost:8443/metrics
 cd e2e && npx playwright test
 ```
+
+## CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda em push/PR:
+
+- **backend**: `go build`, `go vet`, `go test -race`.
+- **integration**: Postgres 16 como service, migrations com goose e
+  `go test -race -p 1 ./...` com `TEST_DATABASE_URL` (os pacotes de integração
+  compartilham o banco, por isso `-p 1`).
+- **web**: `npm ci`, `tsc --noEmit`, `lint`.
+- **stack**: sobe o `docker-compose.dev.yml`, aplica migrations + seed, roda o
+  Playwright e um smoke do k6.
+
+O E2E provisiona o próprio tenant via API ([`e2e/tests/support/tenant.ts`](e2e/tests/support/tenant.ts)),
+então não depende de dados de demo — só da conta de super-admin criada pelo seed.
 
 ## Armadilhas conhecidas (não regredir)
 

@@ -37,6 +37,10 @@ type TicketListIntegrationSuite struct {
 
 	empresaA uuid.UUID
 	empresaB uuid.UUID
+	// A autorização é resolvida no banco: cada empresa precisa de um usuário
+	// real com o papel ADMIN global.
+	usuarioA uuid.UUID
+	usuarioB uuid.UUID
 	lojaA1   uuid.UUID
 	lojaA2   uuid.UUID
 	lojaB1   uuid.UUID
@@ -93,6 +97,9 @@ func (s *TicketListIntegrationSuite) cleanup() {
 
 	_, _ = s.db.Exec(s.ctx, `DELETE FROM ticket_pracas WHERE ticket_id = ANY($1::uuid[])`, ticketIDs)
 	_, _ = s.db.Exec(s.ctx, `DELETE FROM tickets WHERE id = ANY($1::uuid[])`, ticketIDs)
+	// usuarios.empresa_id é FK RESTRICT: remove os usuários antes das empresas.
+	_, _ = s.db.Exec(s.ctx, `DELETE FROM usuario_papeis WHERE usuario_id IN (SELECT id FROM usuarios WHERE empresa_id = ANY($1::uuid[]))`, empresaIDs)
+	_, _ = s.db.Exec(s.ctx, `DELETE FROM usuarios WHERE empresa_id = ANY($1::uuid[])`, empresaIDs)
 	_, _ = s.db.Exec(s.ctx, `DELETE FROM pracas WHERE id = ANY($1::uuid[])`, pracaIDs)
 	_, _ = s.db.Exec(s.ctx, `DELETE FROM lojas WHERE id = ANY($1::uuid[])`, lojaIDs)
 	_, _ = s.db.Exec(s.ctx, `DELETE FROM empresas WHERE id = ANY($1::uuid[])`, empresaIDs)
@@ -119,6 +126,10 @@ func (s *TicketListIntegrationSuite) seedData() {
 	empB, err := s.q.GetEmpresaByCNPJ(s.ctx, "44.444.444/0001-44")
 	require.NoError(s.T(), err)
 	s.empresaB = empB.ID
+
+	// Usuários ADMIN globais (o papel ADMIN é criado pelo trigger da empresa).
+	s.usuarioA = s.createAdminUsuario(s.empresaA, "admin.listagem.a")
+	s.usuarioB = s.createAdminUsuario(s.empresaB, "admin.listagem.b")
 
 	// Lojas
 	_, err = s.q.CreateLoja(s.ctx, querier.CreateLojaParams{
@@ -202,10 +213,12 @@ func (s *TicketListIntegrationSuite) seedData() {
 	// Tickets: três em A1 e um em B1
 	dataRef := pgtype.Date{Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Valid: true}
 
+	// sequencia é NOT NULL e única por loja+dia (migration 000012).
 	ticketA1, err := s.q.CreateTicket(s.ctx, querier.CreateTicketParams{
 		LojaID:         s.lojaA1,
 		NumeroSenha:    "A001",
 		DataReferencia: dataRef,
+		Sequencia:      1,
 	})
 	require.NoError(s.T(), err)
 	s.ticketA1 = ticketA1.ID
@@ -214,6 +227,7 @@ func (s *TicketListIntegrationSuite) seedData() {
 		LojaID:         s.lojaA1,
 		NumeroSenha:    "A002",
 		DataReferencia: dataRef,
+		Sequencia:      2,
 	})
 	require.NoError(s.T(), err)
 	s.ticketA2 = ticketA2.ID
@@ -222,6 +236,7 @@ func (s *TicketListIntegrationSuite) seedData() {
 		LojaID:         s.lojaA1,
 		NumeroSenha:    "A003",
 		DataReferencia: dataRef,
+		Sequencia:      3,
 	})
 	require.NoError(s.T(), err)
 	s.ticketA3 = ticketA3.ID
@@ -230,6 +245,7 @@ func (s *TicketListIntegrationSuite) seedData() {
 		LojaID:         s.lojaB1,
 		NumeroSenha:    "B001",
 		DataReferencia: dataRef,
+		Sequencia:      1,
 	})
 	require.NoError(s.T(), err)
 	s.ticketB1 = ticketB1.ID
@@ -268,10 +284,33 @@ func (s *TicketListIntegrationSuite) seedData() {
 	}
 }
 
+// createAdminUsuario cria um usuário com o papel ADMIN global da empresa.
+func (s *TicketListIntegrationSuite) createAdminUsuario(empresaID uuid.UUID, prefixo string) uuid.UUID {
+	usuario, err := s.q.CreateUsuario(s.ctx, querier.CreateUsuarioParams{
+		EmpresaID: empresaID,
+		LojaID:    pgtype.UUID{},
+		Nome:      "Admin " + prefixo,
+		Email:     prefixo + "." + uuid.NewString()[:8] + "@teste.local",
+		SenhaHash: "hash",
+	})
+	require.NoError(s.T(), err)
+	papel, err := s.q.GetPapelByNome(s.ctx, querier.GetPapelByNomeParams{EmpresaID: empresaID, Nome: "ADMIN"})
+	require.NoError(s.T(), err)
+	require.NoError(s.T(), s.q.AddPapelGlobalToUsuario(s.ctx, querier.AddPapelGlobalToUsuarioParams{
+		UsuarioID: usuario.ID,
+		PapelID:   papel.ID,
+	}))
+	return usuario.ID
+}
+
 // listTickets chama o handler real com claims da empresa informada.
 func (s *TicketListIntegrationSuite) listTickets(lojaID, empresaID uuid.UUID, limit, offset int) (*httptest.ResponseRecorder, ListTicketsResponse) {
+	usuarioID := s.usuarioA
+	if empresaID == s.empresaB {
+		usuarioID = s.usuarioB
+	}
 	claims := &auth.Claims{
-		UsuarioID:  uuid.New(),
+		UsuarioID:  usuarioID,
 		EmpresaID:  empresaID,
 		Papeis:     []string{"ADMIN"},
 		Permissoes: []string{"ticket.gerenciar", "loja.gerenciar"},

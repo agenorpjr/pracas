@@ -1,0 +1,189 @@
+name: CI
+
+# Pipeline de validação do Chamada Praças:
+#  1. backend: go build/vet/test -race
+#  2. integration: testes de integração contra um Postgres descartável
+#  3. web: tsc --noEmit + lint
+#  4. stack: sobe o docker-compose.dev.yml, aplica migrations + seed, roda o
+#     Playwright (E2E) e um smoke do k6 (API + SSE).
+#
+# O E2E provisiona o próprio tenant via API (e2e/tests/support/tenant.ts), então
+# o seed é necessário apenas para a conta de super-admin e para o k6 ter uma
+# loja/praça para ler.
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (build, vet, test -race)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go build
+        run: go build ./...
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -race
+        run: go test -race ./...
+
+  integration:
+    name: Integração (Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: chamada_pracas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chamada_pracas_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/chamada_pracas_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Migrations (goose)
+        run: |
+          go install github.com/pressly/goose/v3/cmd/goose@v3.29.0
+          "$(go env GOPATH)/bin/goose" -dir migrations postgres "$TEST_DATABASE_URL" up
+
+      # -p 1: os pacotes de integração compartilham o mesmo banco, então rodam
+      # em série para não disputar fixtures.
+      - name: go test -race (unitário + integração)
+        run: go test -race -p 1 ./...
+
+  web:
+    name: Web (tsc + lint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: npm ci
+        run: npm ci
+
+      - name: tsc --noEmit
+        run: npx tsc --noEmit
+
+      - name: lint
+        run: npm run lint
+
+  stack:
+    name: Stack de dev (E2E + k6 smoke)
+    runs-on: ubuntu-latest
+    needs: [backend, integration, web]
+    timeout-minutes: 40
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5434/chamada_pracas?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Subir stack de dev
+        run: docker compose -f docker-compose.dev.yml up -d --build
+
+      - name: Aguardar API (/health)
+        run: |
+          for i in $(seq 1 60); do
+            if curl -skf https://localhost:8443/health > /dev/null; then
+              echo "API pronta"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "API não respondeu em 5 minutos"
+          docker compose -f docker-compose.dev.yml logs --tail=200 api web nginx
+          exit 1
+
+      - name: Migrations (goose)
+        run: |
+          go install github.com/pressly/goose/v3/cmd/goose@v3.29.0
+          "$(go env GOPATH)/bin/goose" -dir migrations postgres "$DATABASE_URL" up
+
+      - name: Seed de dev (super-admin + loja demo)
+        env:
+          DEV_SEED_ENABLED: "true"
+          DEV_SEED_ADMIN_PASSWORD: DevSenhaForte123
+          ENV: development
+        run: go run ./cmd/seed
+
+      - name: E2E (Playwright)
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
+
+      - name: Relatório do Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
+
+      - name: Instalar k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: k6 smoke (API + SSE)
+        uses: grafana/run-k6-action@v1
+        env:
+          API_VUS: "2"
+          SSE_VUS: "2"
+          DURATION: "10s"
+        with:
+          path: loadtest/k6.js
+          flags: --quiet
+
+      - name: Logs do stack (em caso de falha)
+        if: failure()
+        run: docker compose -f docker-compose.dev.yml logs --tail=300
+
+      - name: Derrubar stack
+        if: always()
+        run: docker compose -f docker-compose.dev.yml down -v

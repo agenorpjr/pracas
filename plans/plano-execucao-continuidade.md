@@ -156,9 +156,11 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.40 Empresa da plataforma oculta | ✅ | `GET /api/v1/empresas` exclui a empresa do próprio super-admin; lista fica só com os tenants gerenciados |
 | 5.41 Editar admin da empresa | ✅ | modal de edição da empresa também edita nome/e-mail/senha do administrador (`GET/PATCH /api/v1/empresas/{id}/admin`) |
 | 5.42 E2E independente do seed | ✅ | cada spec provisiona empresa+admin+loja+praça via API e desativa ao final; 4/4 verde com banco sem dados de demo |
+| 5.43 Suítes de integração restauradas | ✅ | `auth`/`handler` voltaram a passar: papéis fixos vêm do trigger (000016) e `sequencia` é preenchida (000012) |
+| 5.44 CI (GitHub Actions) | ✅ | `.github/workflows/ci.yml`: backend, integração (Postgres descartável), web e stack (E2E + k6 smoke) |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, Alertmanager para as regras de `observability/`, CI rodando E2E/k6 e TTL das chaves `chamada_pracas:sse:seq:*` no Redis.
+Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, Alertmanager para as regras de `observability/` e TTL das chaves `chamada_pracas:sse:seq:*` no Redis.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -357,6 +359,24 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Plataforma**: [`plataforma.spec.ts`](../e2e/tests/plataforma.spec.ts) continua criando a empresa pela UI e passou a desativá-la no `afterEach` (`deactivateEmpresaByCnpj`).
 - **Resíduo**: a API não expõe hard delete de empresa; para limpar o banco de dev, [`scripts/cleanup-e2e-tenants.sh`](../scripts/cleanup-e2e-tenants.sh) (`--yes`) apaga as empresas `E2E ...`/`Empresa E2E ...` respeitando as FKs `RESTRICT`.
 - **Validação**: `cd e2e && npx playwright test` → **4/4 verde** com o banco sem dados de demo (só a empresa "Plataforma" e os super-admins); após a execução, todas as empresas/lojas/praças criadas ficam inativas.
+
+### 2.21 Sessão 2026-11-28 (continuação) — CI e suítes de integração
+
+#### 5.44 CI (GitHub Actions) ✅
+- [`/.github/workflows/ci.yml`](../.github/workflows/ci.yml) com quatro jobs:
+  - **backend**: `go build ./...`, `go vet ./...`, `go test -race ./...`.
+  - **integration**: Postgres 16 como service container, migrations com goose (`v3.29.0`) e `go test -race -p 1 ./...` com `TEST_DATABASE_URL` (os pacotes de integração compartilham o banco, então rodam em série).
+  - **web**: `npm ci`, `npx tsc --noEmit`, `npm run lint`.
+  - **stack**: `docker compose -f docker-compose.dev.yml up -d --build`, espera `/health`, migrations + seed, Playwright (4 specs) e k6 smoke (`API_VUS=2 SSE_VUS=2 DURATION=10s`); publica o relatório do Playwright e derruba o stack no final.
+- `concurrency` cancela execuções antigas do mesmo ref; o job `stack` só roda depois de backend/integration/web.
+
+#### 5.43 Suítes de integração restauradas ✅
+- **Problema**: as suítes de integração estavam quebradas desde as migrations `000012`/`000016` e não eram executadas em CI.
+  - `TestIntegrationSuite` (auth), `TestHTTPIntegrationSuite` e `TestTicketListIntegrationSuite` criavam o papel `ADMIN` manualmente, mas o trigger `create_empresa_fixed_roles` já o cria → `duplicate key ... papeis_empresa_id_nome_key`.
+  - `TestTicketListIntegrationSuite` inseria tickets sem `sequencia` (NOT NULL e única por loja+dia) → `duplicate key ... idx_tickets_loja_data_sequencia`.
+  - `TestTicketCancelIntegrationSuite` e `TestTicketListIntegrationSuite` usavam `UsuarioID` fictício nos claims; a autorização é resolvida no banco, então tudo retornava 403.
+- **Correção**: papéis fixos passam a ser lidos do banco (não criados), `sequencia` é preenchida nos fixtures e cada suíte cria um usuário real com o papel `ADMIN` global (removido na limpeza, pois `usuarios.empresa_id` é FK `RESTRICT`).
+- **Validação**: `./scripts/test-auth-integration.sh` → as 4 suítes **PASS** (auth, HTTP, listagem e cancelamento).
 
 ---
 
@@ -636,9 +656,10 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 
 ### Sprint F — Qualidade contínua (em andamento)
 36. ~~5.42 E2E independente do seed~~ ✅ (tenant provisionado via API por spec e desativado ao final)
-37. CI (GitHub Actions): `go build/vet/test -race`, `tsc --noEmit`, `lint`, E2E e k6 smoke — pendente
-38. Alertmanager para as regras de `observability/prometheus/alerts.yml` — pendente
-39. TTL das chaves `chamada_pracas:sse:seq:*` no Redis — pendente
+37. ~~5.44 CI (GitHub Actions)~~ ✅ (backend, integração com Postgres, web e stack com E2E + k6 smoke)
+38. ~~5.43 Suítes de integração restauradas~~ ✅ (papéis fixos do trigger, `sequencia` e usuário real nos claims)
+39. Alertmanager para as regras de `observability/prometheus/alerts.yml` — pendente
+40. TTL das chaves `chamada_pracas:sse:seq:*` no Redis — pendente
 
 ---
 
@@ -649,6 +670,9 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 go build ./...
 go vet ./...
 go test -race ./...
+
+# Integração (Postgres descartável: migrations + 4 suítes)
+./scripts/test-auth-integration.sh
 
 # Frontend
 cd web

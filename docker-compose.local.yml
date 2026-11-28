@@ -1,4 +1,11 @@
-# Local development / validation stack
+# Stack local de VALIDAÇÃO DE PRODUÇÃO (decisão 5.30).
+#
+# Diferente de docker-compose.dev.yml (hot reload, ENV=development), este stack
+# usa as imagens de produção (Dockerfile.api / web/Dockerfile) e ENV=production
+# de propósito: serve para validar build final, validação estrita de config
+# (JWT_SECRET/CORS) e security headers antes do deploy. Não use para
+# desenvolvimento com hot reload.
+#
 # Usage: docker compose -f docker-compose.local.yml up -d --build
 #        docker compose -f docker-compose.local.yml logs -f
 #        docker compose -f docker-compose.local.yml down -v

@@ -102,6 +102,16 @@ Acesse `https://localhost:8443` (certificado self-signed). O login é feito por 
 
 > `APP_TIMEZONE` (default `America/Sao_Paulo`) define o fuso da data de referência dos tickets. Sem ele, a numeração diária reiniciava às 21:00 no horário de Brasília.
 
+### 8. Stack local de validação de produção
+
+`docker-compose.local.yml` sobe as **imagens de produção** com `ENV=production` (portas 8080/8443/3000/5434). Ele existe para validar o build final, a validação estrita de configuração e os security headers antes do deploy — não é o ambiente de desenvolvimento:
+
+```bash
+docker compose -f docker-compose.local.yml up -d --build
+```
+
+Para desenvolvimento com hot reload, use `docker-compose.dev.yml` (seção 7).
+
 ## Endpoints
 
 - `GET /health` - Health check retorna `{ "status": "ok" }`

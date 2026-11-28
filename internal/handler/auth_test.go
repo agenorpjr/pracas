@@ -37,16 +37,17 @@ func (m *mockQuerier) GetUsuariosByEmail(ctx context.Context, lower string) ([]q
 	if m.usuario != nil {
 		return []querier.GetUsuariosByEmailRow{
 			{
-				ID:            m.usuario.ID,
-				EmpresaID:     m.usuario.EmpresaID,
-				LojaID:        m.usuario.LojaID,
-				Nome:          m.usuario.Nome,
-				Email:         m.usuario.Email,
-				SenhaHash:     m.usuario.SenhaHash,
-				Ativo:         m.usuario.Ativo,
-				CriadoEm:      m.usuario.CriadoEm,
-				AtualizadoEm:  m.usuario.AtualizadoEm,
-				EmpresaCodigo: "demo",
+				ID:              m.usuario.ID,
+				EmpresaID:       m.usuario.EmpresaID,
+				LojaID:          m.usuario.LojaID,
+				Nome:            m.usuario.Nome,
+				Email:           m.usuario.Email,
+				SenhaHash:       m.usuario.SenhaHash,
+				Ativo:           m.usuario.Ativo,
+				CriadoEm:        m.usuario.CriadoEm,
+				AtualizadoEm:    m.usuario.AtualizadoEm,
+				IsPlatformAdmin: m.usuario.IsPlatformAdmin,
+				EmpresaCodigo:   "demo",
 			},
 		}, nil
 	}
@@ -402,15 +403,16 @@ func TestLogin_ActiveUser_ReturnsTokenAndDates(t *testing.T) {
 	senhaHash, _ := bcrypt.GenerateFromPassword([]byte("senha123"), bcrypt.DefaultCost)
 	now := time.Now()
 	usuario := &querier.Usuario{
-		ID:           uuid.New(),
-		EmpresaID:    uuid.New(),
-		LojaID:       pgtype.UUID{Valid: false},
-		Nome:         "Test User",
-		Email:        "test@example.com",
-		SenhaHash:    string(senhaHash),
-		Ativo:        true,
-		CriadoEm:     now,
-		AtualizadoEm: now,
+		ID:              uuid.New(),
+		EmpresaID:       uuid.New(),
+		LojaID:          pgtype.UUID{Valid: false},
+		Nome:            "Test User",
+		Email:           "test@example.com",
+		SenhaHash:       string(senhaHash),
+		Ativo:           true,
+		IsPlatformAdmin: true,
+		CriadoEm:        now,
+		AtualizadoEm:    now,
 	}
 
 	mockQ := &mockQuerier{usuario: usuario}
@@ -442,6 +444,10 @@ func TestLogin_ActiveUser_ReturnsTokenAndDates(t *testing.T) {
 	}
 	if response.RefreshToken == "" {
 		t.Error("Expected refresh_token to be present")
+	}
+
+	if !response.Usuario.IsPlatformAdmin {
+		t.Error("Expected is_platform_admin to be exposed in the login response")
 	}
 
 	if response.Usuario.CriadoEm == "" {

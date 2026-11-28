@@ -110,38 +110,56 @@ func main() {
 		log.Fatalf("Failed to get or create demo admin role: %v", err)
 	}
 
-	const adminEmail = "admin@demo.chamada-pracas.local"
-	usuario, err := q.GetUsuarioByEmailOnly(ctx, adminEmail)
-	if errors.Is(err, pgx.ErrNoRows) {
-		usuario, err = q.CreateUsuario(ctx, querier.CreateUsuarioParams{
-			EmpresaID: empresa.ID,
-			Nome:      "Administrador Demo", Email: adminEmail, SenhaHash: string(passwordHash),
-		})
-	} else if err == nil && usuario.EmpresaID != empresa.ID {
-		log.Fatal("Demo admin email is already used by another company")
+	// Super-admins de plataforma do ambiente de dev. Ambos recebem a senha
+	// definida em DEV_SEED_ADMIN_PASSWORD e o papel ADMIN global (todas as
+	// permissões), mas a navegação deles é a de plataforma (só empresas).
+	platformAdmins := []struct {
+		email string
+		nome  string
+	}{
+		{email: "admin@demo.chamada-pracas.local", nome: "Administrador Demo"},
+		{email: "agenor@intelligate.com.br", nome: "Agenor"},
 	}
-	if err != nil {
-		log.Fatalf("Failed to get or create demo admin: %v", err)
-	}
-	if usuario.LojaID.Valid {
-		log.Fatal("Demo admin account has a store restriction; refusing to change its scope")
-	}
-	if !usuario.Ativo {
-		log.Fatal("Demo admin account is inactive; refusing to change its state")
-	}
-	if err := q.UpdateUsuarioSenha(ctx, querier.UpdateUsuarioSenhaParams{ID: usuario.ID, EmpresaID: empresa.ID, SenhaHash: string(passwordHash)}); err != nil {
-		log.Fatalf("Failed to set demo admin password: %v", err)
-	}
-	// O admin demo também é super-admin de plataforma, para que o fluxo de
-	// criação de empresas (área /plataforma) funcione no ambiente de dev.
-	if err := q.SetPlatformAdmin(ctx, querier.SetPlatformAdminParams{ID: usuario.ID, IsPlatformAdmin: true}); err != nil {
-		log.Fatalf("Failed to mark demo admin as platform admin: %v", err)
-	}
-	if err := q.AddPapelGlobalToUsuario(ctx, querier.AddPapelGlobalToUsuarioParams{
-		UsuarioID: usuario.ID,
-		PapelID:   papel.ID,
-	}); err != nil {
-		log.Fatalf("Failed to add global admin role to demo user: %v", err)
+	for _, admin := range platformAdmins {
+		usuario, err := q.GetUsuarioByEmailOnly(ctx, admin.email)
+		if errors.Is(err, pgx.ErrNoRows) {
+			usuario, err = q.CreateUsuario(ctx, querier.CreateUsuarioParams{
+				EmpresaID: empresa.ID,
+				Nome:      admin.nome, Email: admin.email, SenhaHash: string(passwordHash),
+			})
+			if err != nil {
+				log.Fatalf("Failed to create platform admin %q: %v", admin.email, err)
+			}
+		} else if err != nil {
+			log.Fatalf("Failed to get platform admin %q: %v", admin.email, err)
+		}
+		if usuario.LojaID.Valid {
+			log.Fatalf("Platform admin %q has a store restriction; refusing to change its scope", admin.email)
+		}
+		if !usuario.Ativo {
+			log.Fatalf("Platform admin %q is inactive; refusing to change its state", admin.email)
+		}
+		// Só redefine a senha da conta de dev (empresa demo). Contas já
+		// existentes em outras empresas mantêm a senha atual.
+		if usuario.EmpresaID == empresa.ID {
+			if err := q.UpdateUsuarioSenha(ctx, querier.UpdateUsuarioSenhaParams{ID: usuario.ID, EmpresaID: empresa.ID, SenhaHash: string(passwordHash)}); err != nil {
+				log.Fatalf("Failed to set password for %q: %v", admin.email, err)
+			}
+		}
+		if err := q.SetPlatformAdmin(ctx, querier.SetPlatformAdminParams{ID: usuario.ID, IsPlatformAdmin: true}); err != nil {
+			log.Fatalf("Failed to mark %q as platform admin: %v", admin.email, err)
+		}
+		// Garante o papel ADMIN da empresa do próprio usuário (idempotente).
+		papelUsuario, err := q.GetPapelByNome(ctx, querier.GetPapelByNomeParams{EmpresaID: usuario.EmpresaID, Nome: "ADMIN"})
+		if err != nil {
+			log.Fatalf("ADMIN role not found for empresa of %q: %v", admin.email, err)
+		}
+		if err := q.AddPapelGlobalToUsuario(ctx, querier.AddPapelGlobalToUsuarioParams{
+			UsuarioID: usuario.ID,
+			PapelID:   papelUsuario.ID,
+		}); err != nil {
+			log.Fatalf("Failed to add global admin role to %q: %v", admin.email, err)
+		}
 	}
 
 	permissoes, err := q.ListPermissoes(ctx, querier.ListPermissoesParams{Limit: 100, Offset: 0})
@@ -154,7 +172,7 @@ func main() {
 		}
 	}
 
-	log.Printf("Demo data ready. Admin login: %s", adminEmail)
+	log.Println("Demo data ready. Platform admins: admin@demo.chamada-pracas.local, agenor@intelligate.com.br")
 	log.Printf("Demo store: %s (%s); plazas: Bebidas, Cozinha", loja.Nome, loja.Codigo)
 	log.Println("No tickets were created; create them in the Next.js tickets page.")
 }

@@ -132,7 +132,9 @@ func main() {
 		r.Post("/api/v1/empresas", h.CreateEmpresa)
 		r.Get("/api/v1/empresas", h.ListEmpresas)
 		r.Post("/api/v1/empresas/com-admin", h.CreateEmpresaComAdmin)
-		r.Patch("/api/v1/empresas/{empresa_id}", h.UpdateEmpresaAtivo)
+		r.Patch("/api/v1/empresas/{empresa_id}", h.UpdateEmpresa)
+		r.Get("/api/v1/empresas/{empresa_id}/admin", h.GetEmpresaAdmin)
+		r.Patch("/api/v1/empresas/{empresa_id}/admin", h.UpdateEmpresaAdmin)
 
 		// Loja routes (require loja.gerenciar)
 		r.Group(func(r chi.Router) {

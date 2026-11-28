@@ -1,22 +1,22 @@
 "use client";
 
-import { FormEvent, useState, type ComponentType, type ReactNode } from "react";
+import { FormEvent, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  Building2,
-  CheckCircle2,
-  Plus,
-  Power,
-  PowerOff,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+import { Building2, Pencil, Plus, Power, PowerOff, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { createEmpresaComAdminAction, updateEmpresaAtivoAction } from "@/lib/api/empresas-actions";
-import type { EmpresaResponse } from "@/lib/api/empresas";
+import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { ErrorAlert, SuccessAlert } from "@/components/ui/feedback";
+import { Modal } from "@/components/ui/modal";
+import {
+  createEmpresaComAdminAction,
+  getEmpresaAdminAction,
+  updateEmpresaAction,
+  updateEmpresaAdminAction,
+  updateEmpresaAtivoAction,
+} from "@/lib/api/empresas-actions";
+import type { EmpresaAdminDetail, EmpresaResponse } from "@/lib/api/empresas";
 
 interface EmpresasAdminProps {
   initialData: EmpresaResponse[];
@@ -33,6 +33,17 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
   const [success, setSuccess] = useState("");
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingEmpresa, setEditingEmpresa] = useState<EmpresaResponse | null>(null);
+  const [editNome, setEditNome] = useState("");
+  const [editCnpj, setEditCnpj] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [editAdmin, setEditAdmin] = useState<EmpresaAdminDetail | null>(null);
+  const [editAdminLoading, setEditAdminLoading] = useState(false);
+  const [editAdminError, setEditAdminError] = useState("");
+  const [editAdminNome, setEditAdminNome] = useState("");
+  const [editAdminEmail, setEditAdminEmail] = useState("");
+  const [editAdminSenha, setEditAdminSenha] = useState("");
 
   const [nome, setNome] = useState("");
   const [cnpj, setCnpj] = useState("");
@@ -80,6 +91,73 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
     }
   }
 
+  function startEdit(empresa: EmpresaResponse) {
+    setEditingEmpresa(empresa);
+    setEditNome(empresa.nome);
+    setEditCnpj(empresa.cnpj);
+    setEditError("");
+    setEditAdmin(null);
+    setEditAdminError("");
+    setEditAdminNome("");
+    setEditAdminEmail("");
+    setEditAdminSenha("");
+    setEditAdminLoading(true);
+    void getEmpresaAdminAction(empresa.id)
+      .then((result) => {
+        if (!result.ok) {
+          setEditAdminError(result.message);
+          return;
+        }
+        setEditAdmin(result.data);
+        setEditAdminNome(result.data.nome);
+        setEditAdminEmail(result.data.email);
+      })
+      .catch(() => setEditAdminError("Não foi possível carregar o administrador."))
+      .finally(() => setEditAdminLoading(false));
+  }
+
+  async function handleSaveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingEmpresa || editBusy) return;
+    setEditBusy(true);
+    setEditError("");
+    try {
+      const result = await updateEmpresaAction(editingEmpresa.id, { nome: editNome, cnpj: editCnpj });
+      if (!result.ok) {
+        setEditError(result.message);
+        return;
+      }
+      setEmpresas((current) =>
+        current
+          .map((e) => (e.id === result.data.id ? result.data : e))
+          .sort((a, b) => a.nome.localeCompare(b.nome)),
+      );
+
+      // Administrador da empresa (quando carregado): envia só o que mudou.
+      if (editAdmin) {
+        const adminInput: { nome?: string; email?: string; senha?: string } = {};
+        if (editAdminNome.trim() && editAdminNome.trim() !== editAdmin.nome) adminInput.nome = editAdminNome.trim();
+        if (editAdminEmail.trim() && editAdminEmail.trim() !== editAdmin.email) adminInput.email = editAdminEmail.trim();
+        if (editAdminSenha) adminInput.senha = editAdminSenha;
+        if (Object.keys(adminInput).length > 0) {
+          const adminResult = await updateEmpresaAdminAction(editingEmpresa.id, adminInput);
+          if (!adminResult.ok) {
+            setEditError(adminResult.message);
+            return;
+          }
+        }
+      }
+
+      setSuccess(`Empresa "${result.data.nome}" atualizada.`);
+      setEditingEmpresa(null);
+      router.refresh();
+    } catch {
+      setEditError("Não foi possível atualizar a empresa.");
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
   async function toggleAtivo(empresa: EmpresaResponse) {
     if (busyId) return;
     setBusyId(empresa.id);
@@ -114,30 +192,14 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
         </Button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <StatGrid>
         <StatCard label="Empresas" value={empresas.length} icon={Building2} />
         <StatCard label="Ativas" value={ativas} icon={ShieldCheck} tone="success" />
         <StatCard label="Inativas" value={empresas.length - ativas} icon={PowerOff} tone="muted" />
-      </div>
+      </StatGrid>
 
-      {success && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-lg border border-[var(--color-success)] bg-[var(--color-success-bg)] px-4 py-3 text-sm text-[var(--color-success-text)]"
-        >
-          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {success}
-        </div>
-      )}
-      {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-lg border border-[var(--color-error)] bg-[var(--color-error-bg)] px-4 py-3 text-sm text-[var(--color-error-text)]"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {error.message}
-        </div>
-      )}
+      {success && <SuccessAlert>{success}</SuccessAlert>}
+      {error && <ErrorAlert>{error.message}</ErrorAlert>}
 
       <Card className="border-[var(--color-border)] bg-[var(--color-surface)]">
         <CardHeader className="pb-4">
@@ -178,20 +240,32 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
                         {new Date(empresa.criado_em).toLocaleDateString("pt-BR")}
                       </td>
                       <td className="px-3 py-3 text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 gap-1"
-                          onClick={() => toggleAtivo(empresa)}
-                          disabled={busyId === empresa.id}
-                        >
-                          {empresa.ativo ? (
-                            <PowerOff className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          {empresa.ativo ? "Desativar" : "Ativar"}
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1"
+                            onClick={() => startEdit(empresa)}
+                            disabled={busyId === empresa.id}
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            Editar
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1"
+                            onClick={() => toggleAtivo(empresa)}
+                            disabled={busyId === empresa.id}
+                          >
+                            {empresa.ativo ? (
+                              <PowerOff className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            {empresa.ativo ? "Desativar" : "Ativar"}
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -202,104 +276,174 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
         </CardContent>
       </Card>
 
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 z-40 bg-black/40" onClick={() => setOpen(false)} />
-          <div className="relative z-50 max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[var(--radius-lg)] bg-[var(--color-surface)] p-6 shadow-xl">
-            <div className="mb-5 flex items-start justify-between">
-              <div>
-                <h2 className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">Nova empresa</h2>
-                <p className="text-ui mt-1 text-sm text-[var(--color-text-secondary)]">
-                  A empresa e o administrador são criados juntos.
-                </p>
-              </div>
-              <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="Fechar">
-                <X className="h-5 w-5" />
-              </Button>
-            </div>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Nova empresa"
+        description="A empresa e o administrador são criados juntos."
+        size="lg"
+      >
+        <form onSubmit={handleCreate} className="space-y-5">
+          <fieldset className="space-y-3">
+            <legend className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
+              <Building2 className="h-4 w-4" aria-hidden="true" /> Empresa
+            </legend>
+            <Field label="Nome da empresa">
+              <input
+                required
+                maxLength={255}
+                value={nome}
+                onChange={(e) => setNome(e.target.value)}
+                className={inputClass}
+                placeholder="Ex: Restaurante Sabor"
+              />
+            </Field>
+            <Field label="CNPJ">
+              <input
+                required
+                value={cnpj}
+                onChange={(e) => setCnpj(e.target.value)}
+                className={`${inputClass} font-mono`}
+                placeholder="00.000.000/0000-00"
+              />
+            </Field>
+          </fieldset>
 
-            <form onSubmit={handleCreate} className="space-y-5">
-              <fieldset className="space-y-3">
-                <legend className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
-                  <Building2 className="h-4 w-4" aria-hidden="true" /> Empresa
-                </legend>
-                <Field label="Nome da empresa">
-                  <input
-                    required
-                    maxLength={255}
-                    value={nome}
-                    onChange={(e) => setNome(e.target.value)}
-                    className={inputClass}
-                    placeholder="Ex: Restaurante Sabor"
-                  />
-                </Field>
-                <Field label="CNPJ">
-                  <input
-                    required
-                    value={cnpj}
-                    onChange={(e) => setCnpj(e.target.value)}
-                    className={`${inputClass} font-mono`}
-                    placeholder="00.000.000/0000-00"
-                  />
-                </Field>
-              </fieldset>
+          <fieldset className="space-y-3 border-t border-[var(--color-border)] pt-4">
+            <legend className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Administrador da empresa
+            </legend>
+            <Field label="Nome">
+              <input
+                required
+                maxLength={255}
+                value={adminNome}
+                onChange={(e) => setAdminNome(e.target.value)}
+                className={inputClass}
+                placeholder="Nome do administrador"
+              />
+            </Field>
+            <Field label="E-mail">
+              <input
+                required
+                type="email"
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                className={inputClass}
+                placeholder="admin@empresa.com"
+              />
+            </Field>
+            <Field label="Senha inicial" hint="Mínimo de 12 caracteres.">
+              <input
+                required
+                type="password"
+                minLength={12}
+                maxLength={72}
+                value={adminSenha}
+                onChange={(e) => setAdminSenha(e.target.value)}
+                className={inputClass}
+                placeholder="••••••••••••"
+              />
+            </Field>
+          </fieldset>
 
-              <fieldset className="space-y-3 border-t border-[var(--color-border)] pt-4">
-                <legend className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
-                  <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Administrador da empresa
-                </legend>
+          {formError && <ErrorAlert>{formError}</ErrorAlert>}
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="brand" disabled={submitting}>
+              {submitting ? "Criando…" : "Criar empresa e admin"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(editingEmpresa)}
+        onClose={() => setEditingEmpresa(null)}
+        title="Editar empresa"
+        description="Atualize o nome e o CNPJ da empresa."
+      >
+        <form onSubmit={handleSaveEdit} className="space-y-4">
+          <Field label="Nome da empresa">
+            <input
+              required
+              maxLength={255}
+              value={editNome}
+              onChange={(e) => setEditNome(e.target.value)}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="CNPJ">
+            <input
+              required
+              value={editCnpj}
+              onChange={(e) => setEditCnpj(e.target.value)}
+              className={`${inputClass} font-mono`}
+              placeholder="00.000.000/0000-00"
+            />
+          </Field>
+
+          <fieldset className="space-y-3 border-t border-[var(--color-border)] pt-4">
+            <legend className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Administrador da empresa
+            </legend>
+            {editAdminLoading ? (
+              <p className="text-sm text-[var(--color-text-secondary)]">Carregando administrador…</p>
+            ) : editAdminError ? (
+              <p className="text-sm text-[var(--color-text-tertiary)]">{editAdminError}</p>
+            ) : editAdmin ? (
+              <>
                 <Field label="Nome">
                   <input
                     required
                     maxLength={255}
-                    value={adminNome}
-                    onChange={(e) => setAdminNome(e.target.value)}
+                    value={editAdminNome}
+                    onChange={(e) => setEditAdminNome(e.target.value)}
                     className={inputClass}
-                    placeholder="Nome do administrador"
                   />
                 </Field>
                 <Field label="E-mail">
                   <input
                     required
                     type="email"
-                    value={adminEmail}
-                    onChange={(e) => setAdminEmail(e.target.value)}
+                    maxLength={255}
+                    value={editAdminEmail}
+                    onChange={(e) => setEditAdminEmail(e.target.value)}
                     className={inputClass}
-                    placeholder="admin@empresa.com"
                   />
                 </Field>
-                <Field label="Senha inicial" hint="Mínimo de 12 caracteres.">
+                <Field label="Nova senha (opcional)" hint="Mínimo de 12 caracteres. Deixe em branco para manter.">
                   <input
-                    required
                     type="password"
                     minLength={12}
                     maxLength={72}
-                    value={adminSenha}
-                    onChange={(e) => setAdminSenha(e.target.value)}
+                    autoComplete="new-password"
+                    value={editAdminSenha}
+                    onChange={(e) => setEditAdminSenha(e.target.value)}
                     className={inputClass}
                     placeholder="••••••••••••"
                   />
                 </Field>
-              </fieldset>
+              </>
+            ) : (
+              <p className="text-sm text-[var(--color-text-secondary)]">Nenhum administrador encontrado para esta empresa.</p>
+            )}
+          </fieldset>
 
-              {formError && (
-                <p role="alert" className="flex items-center gap-2 text-sm text-[var(--color-error-text)]">
-                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" /> {formError}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-                  Cancelar
-                </Button>
-                <Button type="submit" variant="brand" disabled={submitting}>
-                  {submitting ? "Criando…" : "Criar empresa e admin"}
-                </Button>
-              </div>
-            </form>
+          {editError && <ErrorAlert>{editError}</ErrorAlert>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditingEmpresa(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="brand" disabled={editBusy}>
+              {editBusy ? "Salvando…" : "Salvar"}
+            </Button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 }
@@ -311,33 +455,5 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       {children}
       {hint && <span className="text-xs text-[var(--color-text-tertiary)]">{hint}</span>}
     </label>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  icon: Icon,
-  tone,
-}: {
-  label: string;
-  value: number;
-  icon: ComponentType<{ className?: string }>;
-  tone?: "success" | "muted";
-}) {
-  const toneClass =
-    tone === "success" ? "text-emerald-600" : tone === "muted" ? "text-slate-400" : "text-[var(--color-primary)]";
-  return (
-    <Card className="border-[var(--color-border)] bg-[var(--color-surface)]">
-      <CardContent className="flex items-center gap-4 p-5">
-        <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[var(--color-bg)]">
-          <Icon className={`h-5 w-5 ${toneClass}`} />
-        </div>
-        <div>
-          <p className="text-2xl font-semibold text-[var(--color-text-primary)]">{value}</p>
-          <p className="text-xs text-[var(--color-text-secondary)]">{label}</p>
-        </div>
-      </CardContent>
-    </Card>
   );
 }

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -36,8 +37,28 @@ type CreateEmpresaComAdminRequest struct {
 	AdminSenha string `json:"admin_senha"`
 }
 
-type UpdateEmpresaAtivoRequest struct {
-	Ativo bool `json:"ativo"`
+// UpdateEmpresaRequest permite editar nome/CNPJ e/ou ativar/desativar uma
+// empresa. Campos ausentes são preservados.
+type UpdateEmpresaRequest struct {
+	Nome  *string `json:"nome"`
+	Cnpj  *string `json:"cnpj"`
+	Ativo *bool   `json:"ativo"`
+}
+
+// EmpresaAdminResponse é o administrador (papel ADMIN global) de uma empresa.
+type EmpresaAdminResponse struct {
+	ID    uuid.UUID `json:"id"`
+	Nome  string    `json:"nome"`
+	Email string    `json:"email"`
+	Ativo bool      `json:"ativo"`
+}
+
+// UpdateEmpresaAdminRequest edita o administrador da empresa. Campos ausentes
+// são preservados; a senha só é alterada quando informada.
+type UpdateEmpresaAdminRequest struct {
+	Nome  *string `json:"nome"`
+	Email *string `json:"email"`
+	Senha *string `json:"senha"`
 }
 
 func isValidCNPJ(cnpj string) bool {
@@ -120,7 +141,7 @@ func toEmpresaResponseFromList(e querier.ListEmpresasRow) EmpresaResponse {
 	}
 }
 
-func toEmpresaResponseFromUpdateAtivo(e querier.UpdateEmpresaAtivoRow) EmpresaResponse {
+func toEmpresaResponseFromUpdate(e querier.UpdateEmpresaRow) EmpresaResponse {
 	return EmpresaResponse{
 		ID:           e.ID,
 		Nome:         e.Nome,
@@ -370,17 +391,28 @@ func (h *Handler) ListEmpresas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := make([]EmpresaResponse, len(empresas))
-	for i, e := range empresas {
-		response[i] = toEmpresaResponseFromList(e)
+	// A empresa do próprio super-admin é o tenant da plataforma e não aparece
+	// na lista de empresas gerenciadas (ele gerencia os outros tenants).
+	// Usa a empresa atual do usuário no banco (o token pode estar defasado se
+	// a conta foi movida de empresa).
+	empresaDoUsuario := claims.EmpresaID
+	if usuario, err := h.querier.GetUsuario(r.Context(), claims.UsuarioID); err == nil {
+		empresaDoUsuario = usuario.EmpresaID
+	}
+	response := make([]EmpresaResponse, 0, len(empresas))
+	for _, e := range empresas {
+		if e.ID == empresaDoUsuario {
+			continue
+		}
+		response = append(response, toEmpresaResponseFromList(e))
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
 }
 
-// UpdateEmpresaAtivo ativa/desativa uma empresa (soft state) pelo super-admin.
-func (h *Handler) UpdateEmpresaAtivo(w http.ResponseWriter, r *http.Request) {
+// UpdateEmpresa edita nome/CNPJ e/ou ativa/desativa uma empresa (super-admin).
+func (h *Handler) UpdateEmpresa(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.GetClaims(r)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -397,31 +429,247 @@ func (h *Handler) UpdateEmpresaAtivo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req UpdateEmpresaAtivoRequest
+	var req UpdateEmpresaRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
+	if req.Nome == nil && req.Cnpj == nil && req.Ativo == nil {
+		http.Error(w, "Informe nome, cnpj ou ativo", http.StatusBadRequest)
+		return
+	}
 
-	empresa, err := h.querier.UpdateEmpresaAtivo(r.Context(), querier.UpdateEmpresaAtivoParams{
-		ID:    empresaID,
-		Ativo: req.Ativo,
-	})
+	atual, err := h.querier.GetEmpresa(r.Context(), empresaID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Empresa not found", http.StatusNotFound)
 			return
 		}
-		log.Error().Err(err).Msg("Failed to update empresa status")
+		log.Error().Err(err).Msg("Failed to load empresa")
+		http.Error(w, "Failed to update empresa", http.StatusInternalServerError)
+		return
+	}
+
+	nome := atual.Nome
+	cnpj := atual.Cnpj
+	ativo := atual.Ativo
+	if req.Nome != nil {
+		nome = strings.TrimSpace(*req.Nome)
+		if nome == "" || len(nome) > 255 {
+			http.Error(w, "Nome is required and must be at most 255 characters", http.StatusBadRequest)
+			return
+		}
+	}
+	if req.Cnpj != nil {
+		cnpj = strings.TrimSpace(*req.Cnpj)
+		if !isValidCNPJ(cnpj) {
+			http.Error(w, "Invalid CNPJ format or check digits", http.StatusBadRequest)
+			return
+		}
+	}
+	if req.Ativo != nil {
+		ativo = *req.Ativo
+	}
+
+	empresa, err := h.querier.UpdateEmpresa(r.Context(), querier.UpdateEmpresaParams{
+		ID:    empresaID,
+		Nome:  nome,
+		Cnpj:  cnpj,
+		Ativo: ativo,
+	})
+	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, "CNPJ already registered", http.StatusConflict)
+			return
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Empresa not found", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to update empresa")
 		http.Error(w, "Failed to update empresa", http.StatusInternalServerError)
 		return
 	}
 
 	empresaIDCopy := empresa.ID
 	h.recordAuditFromRequest(r, "empresa.atualizar", "empresa", &empresaIDCopy, map[string]any{
+		"nome":  empresa.Nome,
+		"cnpj":  empresa.Cnpj,
 		"ativo": empresa.Ativo,
 	})
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(toEmpresaResponseFromUpdateAtivo(empresa))
+	json.NewEncoder(w).Encode(toEmpresaResponseFromUpdate(empresa))
+}
+
+// findEmpresaAdmin localiza o usuário com papel ADMIN global da empresa.
+func (h *Handler) findEmpresaAdmin(ctx context.Context, empresaID uuid.UUID) (querier.Usuario, error) {
+	usuarios, err := h.querier.ListUsuarios(ctx, querier.ListUsuariosParams{
+		EmpresaID: empresaID,
+		Limit:     1000,
+		Offset:    0,
+	})
+	if err != nil {
+		return querier.Usuario{}, err
+	}
+	for _, usuario := range usuarios {
+		papeis, err := h.querier.GetUsuarioPapeisWithPermissoes(ctx, usuario.ID)
+		if err != nil {
+			continue
+		}
+		for _, papel := range papeis {
+			if papel.PapelNome == "ADMIN" {
+				return usuario, nil
+			}
+		}
+	}
+	return querier.Usuario{}, pgx.ErrNoRows
+}
+
+func toEmpresaAdminResponse(u querier.Usuario) EmpresaAdminResponse {
+	return EmpresaAdminResponse{ID: u.ID, Nome: u.Nome, Email: u.Email, Ativo: u.Ativo}
+}
+
+// GetEmpresaAdmin retorna o administrador da empresa (super-admin de plataforma).
+func (h *Handler) GetEmpresaAdmin(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := h.authSvc.AuthorizePlatformAdmin(r.Context(), claims.UsuarioID); err != nil {
+		writePlatformAuthorizationError(w, err)
+		return
+	}
+
+	empresaID, err := uuid.Parse(chi.URLParam(r, "empresa_id"))
+	if err != nil {
+		http.Error(w, "Invalid empresa_id", http.StatusBadRequest)
+		return
+	}
+
+	usuario, err := h.findEmpresaAdmin(r.Context(), empresaID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Empresa admin not found", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to load empresa admin")
+		http.Error(w, "Failed to load empresa admin", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(toEmpresaAdminResponse(usuario))
+}
+
+// UpdateEmpresaAdmin edita nome/e-mail/senha do administrador da empresa.
+func (h *Handler) UpdateEmpresaAdmin(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := h.authSvc.AuthorizePlatformAdmin(r.Context(), claims.UsuarioID); err != nil {
+		writePlatformAuthorizationError(w, err)
+		return
+	}
+
+	empresaID, err := uuid.Parse(chi.URLParam(r, "empresa_id"))
+	if err != nil {
+		http.Error(w, "Invalid empresa_id", http.StatusBadRequest)
+		return
+	}
+
+	var req UpdateEmpresaAdminRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	if req.Nome == nil && req.Email == nil && req.Senha == nil {
+		http.Error(w, "Informe nome, email ou senha", http.StatusBadRequest)
+		return
+	}
+
+	usuario, err := h.findEmpresaAdmin(r.Context(), empresaID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Empresa admin not found", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to load empresa admin")
+		http.Error(w, "Failed to update empresa admin", http.StatusInternalServerError)
+		return
+	}
+
+	nome := usuario.Nome
+	email := usuario.Email
+	if req.Nome != nil {
+		nome = strings.TrimSpace(*req.Nome)
+		if nome == "" || len(nome) > 255 {
+			http.Error(w, "Nome is required and must be at most 255 characters", http.StatusBadRequest)
+			return
+		}
+	}
+	if req.Email != nil {
+		email = strings.TrimSpace(*req.Email)
+		if len(email) > 255 {
+			http.Error(w, "Email is too long", http.StatusBadRequest)
+			return
+		}
+		parsed, err := mail.ParseAddress(email)
+		if err != nil || parsed.Address != email {
+			http.Error(w, "Invalid email", http.StatusBadRequest)
+			return
+		}
+	}
+
+	atualizado, err := h.querier.UpdateUsuario(r.Context(), querier.UpdateUsuarioParams{
+		ID:        usuario.ID,
+		EmpresaID: empresaID,
+		LojaID:    usuario.LojaID,
+		Nome:      nome,
+		Email:     email,
+		Ativo:     usuario.Ativo,
+	})
+	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, "An account with this email already exists in this company", http.StatusConflict)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to update empresa admin")
+		http.Error(w, "Failed to update empresa admin", http.StatusInternalServerError)
+		return
+	}
+
+	if req.Senha != nil {
+		if len(*req.Senha) < 12 || len(*req.Senha) > 72 {
+			http.Error(w, "Senha must be 12 to 72 bytes", http.StatusBadRequest)
+			return
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(*req.Senha), bcrypt.DefaultCost)
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to hash empresa admin password")
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+		if err := h.querier.UpdateUsuarioSenha(r.Context(), querier.UpdateUsuarioSenhaParams{
+			ID: usuario.ID, EmpresaID: empresaID, SenhaHash: string(hash),
+		}); err != nil {
+			log.Error().Err(err).Msg("Failed to update empresa admin password")
+			http.Error(w, "Failed to update empresa admin", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	empresaIDCopy := empresaID
+	h.recordAuditFromRequest(r, "empresa.admin.atualizar", "usuario", &atualizado.ID, map[string]any{
+		"empresa_id": empresaIDCopy,
+		"email":      atualizado.Email,
+	})
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(toEmpresaAdminResponse(atualizado))
 }

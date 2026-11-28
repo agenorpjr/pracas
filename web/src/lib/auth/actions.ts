@@ -29,14 +29,28 @@ export async function login(
     return { success: false, error: result.error ?? "Erro ao fazer login" }
   }
 
+  // Super-admin de plataforma gerencia empresas (cross-tenant), não lojas/
+  // praças: cai direto na área /plataforma.
+  if (result.isPlatformAdmin) {
+    redirect("/plataforma")
+  }
+
   // Redireciona conforme o perfil: gestores vão ao dashboard; operadores vão
-  // direto à operação das suas praças (o dashboard não lista lojas para eles).
+  // direto à operação das suas praças (o dashboard não lista lojas para eles);
+  // quem só visualiza o painel cai no painel público da própria loja.
   const permissoes = result.permissoes ?? []
-  if (permissoes.includes("loja.gerenciar") || permissoes.includes("usuario.gerenciar")) {
+  if (
+    permissoes.includes("loja.gerenciar") ||
+    permissoes.includes("usuario.gerenciar") ||
+    permissoes.includes("praca.gerenciar")
+  ) {
     redirect("/dashboard")
   }
   if (permissoes.includes("ticket.operar")) {
     redirect("/operacao")
+  }
+  if (permissoes.includes("painel.visualizar")) {
+    redirect("/painel")
   }
   redirect("/dashboard")
 }

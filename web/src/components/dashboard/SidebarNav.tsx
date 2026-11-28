@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, Users, LogOut, Menu, X, ChevronRight, Building2 } from "lucide-react";
+import { LayoutGrid, Users, LogOut, Menu, X, ChevronRight, Building2, Monitor, MonitorPlay } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { logout } from "@/lib/auth/actions";
@@ -15,19 +15,27 @@ interface SidebarNavProps {
 const navItems = [
   { href: "/dashboard", label: "Lojas", icon: LayoutGrid, perm: "loja.gerenciar" },
   { href: "/dashboard/usuarios", label: "Usuários", icon: Users, perm: "usuario.gerenciar" },
+  { href: "/operacao", label: "Operação", icon: MonitorPlay, perm: "ticket.operar" },
 ];
 
 // Item exclusivo do super-admin de plataforma (cross-tenant).
 const platformItem = { href: "/plataforma", label: "Plataforma", icon: Building2, perm: "" };
 
+// Usuário "somente painel": atalho para o painel público da loja vinculada.
+const painelItem = { href: "/painel", label: "Painel", icon: Monitor, perm: "painel.visualizar" };
+
 export function SidebarNav({ me }: SidebarNavProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const filtered = [
-    ...(me.is_platform_admin ? [platformItem] : []),
-    ...navItems.filter((item) => me.permissoes.includes(item.perm)),
-  ];
+  // O super-admin de plataforma gerencia empresas (cross-tenant) e não tem
+  // lojas/praças próprias: o menu mostra apenas "Plataforma".
+  const filtered = me.is_platform_admin
+    ? [platformItem]
+    : [
+        ...navItems.filter((item) => me.permissoes.includes(item.perm)),
+        ...(me.loja_id && me.permissoes.includes(painelItem.perm) ? [painelItem] : []),
+      ];
 
   const isActive = (href: string) => {
     if (href === "/dashboard") return pathname === "/dashboard" || pathname.startsWith("/dashboard/lojas");

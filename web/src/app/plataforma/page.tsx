@@ -3,6 +3,7 @@ import { AppLayout } from "@/components/layouts/AppLayout";
 import { getMeAction } from "@/lib/auth/server";
 import { listEmpresasAction } from "@/lib/api/empresas-actions";
 import { EmpresasAdmin } from "@/components/plataforma/EmpresasAdmin";
+import { PerfilSuperAdmin } from "@/components/plataforma/PerfilSuperAdmin";
 
 // Área do super-admin de plataforma (cross-tenant): cria empresas e o
 // administrador de cada empresa. O admin da empresa gerencia lojas/praças/
@@ -25,10 +26,13 @@ export default async function PlataformaPage() {
   const result = await listEmpresasAction();
   return (
     <AppLayout>
-      <EmpresasAdmin
-        initialData={result.ok ? result.data : []}
-        initialError={result.ok ? undefined : { error: result.error, message: result.message }}
-      />
+      <div className="space-y-6">
+        <EmpresasAdmin
+          initialData={result.ok ? result.data : []}
+          initialError={result.ok ? undefined : { error: result.error, message: result.message }}
+        />
+        <PerfilSuperAdmin usuario={{ id: me.data.id, nome: me.data.nome, email: me.data.email }} />
+      </div>
     </AppLayout>
   );
 }

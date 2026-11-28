@@ -80,7 +80,7 @@ function clearAuthCookies(cookieStore: Awaited<ReturnType<typeof cookies>>, isHt
   });
 }
 
-export async function loginAction(email: string, senha: string, empresaCodigo?: string): Promise<{ success: boolean; error?: string; permissoes?: string[] }> {
+export async function loginAction(email: string, senha: string, empresaCodigo?: string): Promise<{ success: boolean; error?: string; permissoes?: string[]; isPlatformAdmin?: boolean }> {
   try {
     const body: { email: string; senha: string; empresa_codigo?: string } = { email, senha };
     if (empresaCodigo) {
@@ -112,7 +112,7 @@ export async function loginAction(email: string, senha: string, empresaCodigo?: 
     const isHttps = await isHttpsRequest();
     setAuthCookies(cookieStore, data.access_token, data.refresh_token, isHttps);
 
-    return { success: true, permissoes: data.usuario.permissoes };
+    return { success: true, permissoes: data.usuario.permissoes, isPlatformAdmin: data.usuario.is_platform_admin };
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") {
       return { success: false, error: "Tempo de conexão esgotado. Tente novamente." };

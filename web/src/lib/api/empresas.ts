@@ -21,6 +21,19 @@ export interface EmpresaAdminSummary {
   nome: string;
 }
 
+export interface EmpresaAdminDetail {
+  id: string;
+  nome: string;
+  email: string;
+  ativo: boolean;
+}
+
+export interface UpdateEmpresaAdminInput {
+  nome?: string;
+  email?: string;
+  senha?: string;
+}
+
 export interface CreateEmpresaComAdminInput {
   nome: string;
   cnpj: string;
@@ -29,9 +42,16 @@ export interface CreateEmpresaComAdminInput {
   admin_senha: string;
 }
 
+export interface UpdateEmpresaInput {
+  nome?: string;
+  cnpj?: string;
+  ativo?: boolean;
+}
+
 export type EmpresaErrorCode =
   | "unauthorized"
   | "forbidden"
+  | "not_found"
   | "conflict"
   | "bad_request"
   | "unavailable"
@@ -108,20 +128,70 @@ export async function createEmpresaComAdmin(
   }
 }
 
-export async function updateEmpresaAtivo(id: string, ativo: boolean): Promise<EmpresaResult<EmpresaResponse>> {
+export async function updateEmpresa(id: string, input: UpdateEmpresaInput): Promise<EmpresaResult<EmpresaResponse>> {
   const token = await getToken();
   if (!token) return { ok: false, error: "unauthorized", message: "Sessão não encontrada" };
   try {
     const res = await fetchWithTimeout(`${BACKEND_URL}/api/v1/empresas/${encodeURIComponent(id)}`, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ ativo }),
+      body: JSON.stringify(input),
       cache: "no-store",
     });
     const mapped = mapStatus(res.status, "atualizar empresas");
     if (mapped) return mapped;
     if (!res.ok) return { ok: false, error: "unavailable", message: "Serviço indisponível no momento" };
     const data = (await res.json()) as EmpresaResponse;
+    if (!data?.id) return { ok: false, error: "invalid_response", message: "Resposta inválida do servidor" };
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: "unavailable", message: "Serviço indisponível no momento" };
+  }
+}
+
+export async function updateEmpresaAtivo(id: string, ativo: boolean): Promise<EmpresaResult<EmpresaResponse>> {
+  return updateEmpresa(id, { ativo });
+}
+
+export async function getEmpresaAdmin(id: string): Promise<EmpresaResult<EmpresaAdminDetail>> {
+  const token = await getToken();
+  if (!token) return { ok: false, error: "unauthorized", message: "Sessão não encontrada" };
+  try {
+    const res = await fetchWithTimeout(`${BACKEND_URL}/api/v1/empresas/${encodeURIComponent(id)}/admin`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (res.status === 404) {
+      return { ok: false, error: "not_found", message: "Nenhum administrador encontrado para esta empresa" };
+    }
+    const mapped = mapStatus(res.status, "consultar o administrador da empresa");
+    if (mapped) return mapped;
+    if (!res.ok) return { ok: false, error: "unavailable", message: "Serviço indisponível no momento" };
+    const data = (await res.json()) as EmpresaAdminDetail;
+    if (!data?.id) return { ok: false, error: "invalid_response", message: "Resposta inválida do servidor" };
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: "unavailable", message: "Serviço indisponível no momento" };
+  }
+}
+
+export async function updateEmpresaAdmin(
+  id: string,
+  input: UpdateEmpresaAdminInput,
+): Promise<EmpresaResult<EmpresaAdminDetail>> {
+  const token = await getToken();
+  if (!token) return { ok: false, error: "unauthorized", message: "Sessão não encontrada" };
+  try {
+    const res = await fetchWithTimeout(`${BACKEND_URL}/api/v1/empresas/${encodeURIComponent(id)}/admin`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      cache: "no-store",
+    });
+    const mapped = mapStatus(res.status, "atualizar o administrador da empresa");
+    if (mapped) return mapped;
+    if (!res.ok) return { ok: false, error: "unavailable", message: "Serviço indisponível no momento" };
+    const data = (await res.json()) as EmpresaAdminDetail;
     if (!data?.id) return { ok: false, error: "invalid_response", message: "Resposta inválida do servidor" };
     return { ok: true, data };
   } catch {

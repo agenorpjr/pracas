@@ -155,6 +155,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.39 Perfil do super-admin | ✅ | card "Meu perfil" em `/plataforma` (nome, e-mail e senha) |
 | 5.40 Empresa da plataforma oculta | ✅ | `GET /api/v1/empresas` exclui a empresa do próprio super-admin; lista fica só com os tenants gerenciados |
 | 5.41 Editar admin da empresa | ✅ | modal de edição da empresa também edita nome/e-mail/senha do administrador (`GET/PATCH /api/v1/empresas/{id}/admin`) |
+| 5.42 E2E independente do seed | ✅ | cada spec provisiona empresa+admin+loja+praça via API e desativa ao final; 4/4 verde com banco sem dados de demo |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, Alertmanager para as regras de `observability/`, CI rodando E2E/k6 e TTL das chaves `chamada_pracas:sse:seq:*` no Redis.
@@ -346,6 +347,16 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - `GET /api/v1/empresas` ([`internal/handler/empresa.go`](../internal/handler/empresa.go)) passou a **excluir a empresa do próprio super-admin** (o tenant da plataforma). O super-admin gerencia os outros tenants; a lista fica vazia quando não há empresas cadastradas.
 - **Reset do ambiente de dev (2026-11-28)**: banco limpo para testes do zero — 0 lojas/praças/tickets e 0 empresas gerenciadas. A empresa dos super-admins foi renomeada para "Plataforma" e mantém apenas `admin@demo.chamada-pracas.local` e `agenor@intelligate.com.br` (ambos `is_platform_admin`).
 - Para restaurar os dados de demo/E2E, rode o seed (recria `LOJA01`/`Bebidas`/`Cozinha` sob a empresa "Plataforma").
+
+### 2.20 Sessão 2026-11-28 (continuação) — E2E independente do seed
+
+#### 5.42 E2E independente do seed ✅
+- **Problema**: `flow`/`operador`/`painel` dependiam da loja demo (`LOJA01`/`Bebidas`) criada pelo seed; sem re-seed a suíte falhava.
+- **Solução**: [`e2e/tests/support/tenant.ts`](../e2e/tests/support/tenant.ts) provisiona um tenant isolado por spec via API — `POST /api/v1/empresas/com-admin` (empresa + admin) → login do admin do tenant → `POST /api/v1/lojas` → `POST /api/v1/lojas/{id}/pracas`. CNPJ, e-mail e código da loja são únicos por execução.
+- **Limpeza**: `cleanupTenant` cancela as comandas, desativa a praça (`PATCH ativa=false`, porque o `DELETE` recusa com `ticket_pracas` ativo), desativa a loja (`DELETE` = soft delete) e desativa a empresa (`PATCH ativo=false`). É best-effort: falhas viram warning e não mascaram o resultado.
+- **Plataforma**: [`plataforma.spec.ts`](../e2e/tests/plataforma.spec.ts) continua criando a empresa pela UI e passou a desativá-la no `afterEach` (`deactivateEmpresaByCnpj`).
+- **Resíduo**: a API não expõe hard delete de empresa; para limpar o banco de dev, [`scripts/cleanup-e2e-tenants.sh`](../scripts/cleanup-e2e-tenants.sh) (`--yes`) apaga as empresas `E2E ...`/`Empresa E2E ...` respeitando as FKs `RESTRICT`.
+- **Validação**: `cd e2e && npx playwright test` → **4/4 verde** com o banco sem dados de demo (só a empresa "Plataforma" e os super-admins); após a execução, todas as empresas/lojas/praças criadas ficam inativas.
 
 ---
 
@@ -623,6 +634,12 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 34. ~~5.38 editar empresa~~ ✅ (nome/CNPJ/ativo via PATCH + modal na plataforma)
 35. ~~5.39 perfil do super-admin~~ ✅ (card "Meu perfil" em `/plataforma`)
 
+### Sprint F — Qualidade contínua (em andamento)
+36. ~~5.42 E2E independente do seed~~ ✅ (tenant provisionado via API por spec e desativado ao final)
+37. CI (GitHub Actions): `go build/vet/test -race`, `tsc --noEmit`, `lint`, E2E e k6 smoke — pendente
+38. Alertmanager para as regras de `observability/prometheus/alerts.yml` — pendente
+39. TTL das chaves `chamada_pracas:sse:seq:*` no Redis — pendente
+
 ---
 
 ## 7. Comandos de verificação (obrigatórios antes de entregar)
@@ -672,6 +689,7 @@ curl -sk -b /tmp/cj.txt -o /dev/null -w "%{http_code}\n" https://localhost:8443/
 9. ~~`AuthorizeLojaRead`: validar `loja.Ativo` dentro do método?~~ → **não**; escopo puro, atividade exigida nos fluxos que precisam de loja ativa.
 10. ~~SSE multi-instância (5.7): Redis pub/sub por loja ou sticky sessions no nginx?~~ → **Redis pub/sub** (opcional via `REDIS_URL`), seq global por `INCR` e fallback in-memory para instância única.
 11. ~~Usuário com apenas `painel.visualizar`: qual destino após o login?~~ → **`/painel`**, que encaminha para o painel público da loja vinculada; sem loja, mostra mensagem orientando o admin.
+12. ~~E2E: depender do seed de dev ou provisionar o próprio tenant?~~ → **provisionar via API** (empresa + admin + loja + praça por spec) e desativar ao final; hard delete de empresa continua fora da API (limpeza do banco de dev via `scripts/cleanup-e2e-tenants.sh`).
 
 ### Em aberto
 (nenhuma decisão pendente)

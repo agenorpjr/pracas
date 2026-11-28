@@ -1,30 +1,23 @@
 import { test, expect } from "@playwright/test";
+import { deactivateEmpresaByCnpj, generateCnpj, SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASSWORD } from "./support/tenant";
 
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@demo.chamada-pracas.local";
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "DevSenhaForte123";
+// CNPJ da empresa criada pela UI, usado para desativá-la ao final do teste.
+let createdCnpj: string | undefined;
 
-// Gera um CNPJ válido e único (base aleatória + dígitos verificadores).
-function generateCnpj(): string {
-  const base = Array.from({ length: 8 }, () => Math.floor(Math.random() * 10));
-  const digits = [...base, 0, 0, 0, 1];
-  const dv = (nums: number[]): number => {
-    const weights = nums.length === 12
-      ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
-      : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const sum = nums.reduce((acc, n, i) => acc + n * weights[i], 0);
-    const value = 11 - (sum % 11);
-    return value >= 10 ? 0 : value;
-  };
-  const dv1 = dv(digits);
-  const dv2 = dv([...digits, dv1]);
-  const all = [...digits, dv1, dv2].join("");
-  return `${all.slice(0, 2)}.${all.slice(2, 5)}.${all.slice(5, 8)}/${all.slice(8, 12)}-${all.slice(12)}`;
-}
+test.beforeEach(() => {
+  createdCnpj = undefined;
+});
+
+test.afterEach(async () => {
+  if (createdCnpj) {
+    await deactivateEmpresaByCnpj(createdCnpj);
+  }
+});
 
 test("plataforma: super-admin cria empresa + admin", async ({ page }) => {
   await page.goto("/");
-  await page.fill("#login-email", ADMIN_EMAIL);
-  await page.fill("#login-password", ADMIN_PASSWORD);
+  await page.fill("#login-email", SUPER_ADMIN_EMAIL);
+  await page.fill("#login-password", SUPER_ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
   // Super-admin cai direto na área de plataforma.
   await page.waitForURL("**/plataforma");
@@ -42,6 +35,7 @@ test("plataforma: super-admin cria empresa + admin", async ({ page }) => {
   const suffix = Date.now().toString().slice(-6);
   const nomeEmpresa = `Empresa E2E ${suffix}`;
   const cnpj = generateCnpj();
+  createdCnpj = cnpj;
 
   await page.getByRole("button", { name: /Nova empresa/ }).click();
   await page.locator('input[placeholder="Ex: Restaurante Sabor"]').fill(nomeEmpresa);

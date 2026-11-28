@@ -11,10 +11,10 @@ Suíte de ponta a ponta do Chamada Praças, executada contra o **stack de dev**
 ## Pré-requisitos
 
 - Stack de dev no ar: `docker compose -f docker-compose.dev.yml up -d --build`
-- Seed aplicado (loja `LOJA01` e praças `Bebidas`/`Cozinha`):
-  ```bash
-  DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development go run ./cmd/seed
-  ```
+- **Nenhum dado de demo é necessário.** Cada spec provisiona o próprio tenant
+  (empresa + admin + loja + praça) via API usando o super-admin de plataforma e
+  desativa tudo ao final. O único pré-requisito de dados é a conta de
+  super-admin (`admin@demo.chamada-pracas.local`), criada pelo seed.
 
 ## Instalação
 
@@ -38,17 +38,35 @@ npx playwright show-report     # relatório HTML
 | Variável | Default | Descrição |
 |---|---|---|
 | `E2E_BASE_URL` | `https://localhost:8443` | URL do app (nginx). Use `http://localhost:3000` para o Next direto. |
-| `E2E_ADMIN_EMAIL` | `admin@demo.chamada-pracas.local` | Login do admin demo. |
-| `E2E_ADMIN_PASSWORD` | `DevSenhaForte123` | Senha do admin demo. |
+| `E2E_ADMIN_EMAIL` | `admin@demo.chamada-pracas.local` | Login do super-admin de plataforma. |
+| `E2E_ADMIN_PASSWORD` | `DevSenhaForte123` | Senha do super-admin de plataforma. |
 
 O certificado self-signed é aceito via `ignoreHTTPSErrors: true`.
+
+## Isolamento e limpeza
+
+- [`tests/support/tenant.ts`](./tests/support/tenant.ts) concentra o
+  provisionamento: `POST /api/v1/empresas/com-admin` (empresa + admin) →
+  login do admin do tenant → `POST /api/v1/lojas` → `POST /api/v1/lojas/{id}/pracas`.
+  CNPJ, e-mail e código da loja são únicos por execução.
+- Ao final de cada spec, `cleanupTenant` cancela as comandas, desativa praça e
+  loja e desativa a empresa (a API não expõe hard delete de empresa — a
+  desativação é a semântica de remoção do produto). A limpeza é best-effort:
+  falhas viram warning e não mascaram o resultado do teste.
+- O spec de plataforma cria a empresa pela UI e a desativa via API no
+  `afterEach`.
+- Para remover o resíduo acumulado no banco de **dev** (empresas inativas
+  `E2E ...`), rode `./scripts/cleanup-e2e-tenants.sh --yes`. O script faz hard
+  delete e **não deve ser usado em produção**.
 
 ## Estrutura
 
 - [`playwright.config.ts`](./playwright.config.ts) — baseURL, HTTPS, reporter.
-- [`tests/flow.spec.ts`](./tests/flow.spec.ts) — setup via API (cria uma comanda
-  ABERTA, pois o seed não cria tickets) e o fluxo completo na UI, validando a
-  entrega do evento no painel via SSE e a presença no histórico.
+- [`tests/support/tenant.ts`](./tests/support/tenant.ts) — provisionamento e
+  limpeza do tenant de teste via API.
+- [`tests/flow.spec.ts`](./tests/flow.spec.ts) — cria uma comanda ABERTA via API
+  e valida o fluxo completo na UI, incluindo a entrega do evento no painel via
+  SSE e a presença no histórico.
 - [`tests/plataforma.spec.ts`](./tests/plataforma.spec.ts) — super-admin cria
   uma empresa + o administrador dela pela área `/plataforma`.
 - [`tests/operador.spec.ts`](./tests/operador.spec.ts) — operador é redirecionado
@@ -56,3 +74,10 @@ O certificado self-signed é aceito via `ignoreHTTPSErrors: true`.
 - [`tests/painel.spec.ts`](./tests/painel.spec.ts) — usuário com apenas
   `painel.visualizar` cai no painel público da loja vinculada (e `/dashboard`
   devolve para ele).
+
+## Observações
+
+- A suíte faz vários logins; em dev o rate limit de login está desativado
+  (`LOGIN_RATE_LIMIT_DISABLED=true`). Com o limite ativo pode haver 429.
+- Os specs rodam em série (`workers: 1`) para não disputar o rate limit nem o
+  estado do banco.

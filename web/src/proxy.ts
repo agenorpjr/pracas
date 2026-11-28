@@ -5,7 +5,10 @@ const PUBLIC_PATHS = ["/"]
 const PROTECTED_PREFIXES = ["/dashboard", "/operacao", "/painel", "/publico"]
 const ACCESS_TOKEN_COOKIE = "access_token"
 
-export async function middleware(request: NextRequest) {
+// Next.js 16 renomeou `middleware` para `proxy`. O arquivo precisa se chamar
+// `proxy.ts` e exportar uma função `proxy`; manter `middleware.ts` gera warning
+// de deprecação.
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   // Allow public paths

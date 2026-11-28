@@ -121,6 +121,11 @@ SELECT NOT EXISTS (
     WHERE ticket_id = $1 AND status IN ('PENDENTE', 'CHAMADO')
 );
 
+-- name: AcquireSenhaGenerationLock :exec
+-- Serializa a geração de senha por loja+dia dentro da transação. Sem isso,
+-- duas requisições concorrentes leem o mesmo MAX e colidem na unicidade.
+SELECT pg_advisory_xact_lock(hashtext($1)::bigint);
+
 -- name: GetNextSenhaNumber :one
 -- Uses the new sequencia column for O(1) sequence generation
 SELECT COALESCE(MAX(sequencia), 0) as max_seq

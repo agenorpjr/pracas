@@ -725,6 +725,10 @@ func (m *mockTicketQuerier) GetNextSenhaNumberTyped(ctx context.Context, arg que
 	return 1, nil
 }
 
+func (m *mockTicketQuerier) AcquireSenhaGenerationLock(ctx context.Context, hashtext string) error {
+	return nil
+}
+
 var _ querier.Querier = (*mockTicketQuerier)(nil)
 
 func makeTicketRequest(t *testing.T, method, path string, body interface{}, token string, claims ...*auth.Claims) (*httptest.ResponseRecorder, *http.Request) {
@@ -772,11 +776,23 @@ func TestCreateTicket_Success(t *testing.T) {
 		AtualizadoEm: time.Now(),
 	}
 
+	ticketID := uuid.New()
+	ticket := &querier.Ticket{
+		ID:             ticketID,
+		LojaID:         lojaID,
+		NumeroSenha:    "A001",
+		DataReferencia: pgtype.Date{Time: time.Now(), Valid: true},
+		Status:         "ABERTO",
+		CriadoEm:       time.Now(),
+		AtualizadoEm:   time.Now(),
+	}
+
 	mockQ := &mockTicketQuerier{
 		empresaID:    empresaID,
 		lojaID:       lojaID,
 		usuarioID:    usuarioID,
 		praca:        praca,
+		ticket:       ticket,
 		hasPermissao: true,
 		loja: &querier.Loja{
 			ID:        lojaID,
@@ -785,6 +801,14 @@ func TestCreateTicket_Success(t *testing.T) {
 			Codigo:    "TEST001",
 			Ativo:     true,
 		},
+		ticketPracas: []querier.TicketPraca{{
+			ID:           uuid.New(),
+			TicketID:     ticketID,
+			PracaID:      pracaID,
+			Status:       "PENDENTE",
+			CriadoEm:     time.Now(),
+			AtualizadoEm: time.Now(),
+		}},
 	}
 	jwtManager := auth.NewJWTManager("test-secret", 15*time.Minute, 7*24*time.Hour)
 	token, _ := jwtManager.Generate(usuarioID, empresaID, nil, []string{"ADMIN"}, []string{"ticket.gerenciar", "loja.gerenciar"})
@@ -796,6 +820,8 @@ func TestCreateTicket_Success(t *testing.T) {
 		Permissoes: []string{"ticket.gerenciar", "loja.gerenciar"},
 	}
 	h := NewHandler(mockQ, jwtManager, nil)
+	// Criação é sempre transacional (5.27): injeta a transação em memória.
+	attachFakeTx(h, &fakeTxQuerier{ticket: ticket}, nil)
 
 	body := CreateTicketRequest{PracaIDs: []uuid.UUID{pracaID}}
 	w, req := makeTicketRequest(t, http.MethodPost, "/api/v1/lojas/"+lojaID.String()+"/tickets", body, token, claims)

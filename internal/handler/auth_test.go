@@ -268,6 +268,10 @@ func (m *mockQuerier) FinalizeTicket(ctx context.Context, id uuid.UUID) (querier
 func (m *mockQuerier) GetNextSenhaNumberTyped(ctx context.Context, arg querier.GetNextSenhaNumberTypedParams) (int32, error) {
 	return 0, nil
 }
+
+func (m *mockQuerier) AcquireSenhaGenerationLock(ctx context.Context, hashtext string) error {
+	return nil
+}
 func (m *mockQuerier) CreateTicketPraca(ctx context.Context, arg querier.CreateTicketPracaParams) (querier.TicketPraca, error) {
 	return querier.TicketPraca{}, nil
 }

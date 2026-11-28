@@ -11,6 +11,9 @@ import (
 )
 
 type Querier interface {
+	// Serializa a geração de senha por loja+dia dentro da transação. Sem isso,
+	// duas requisições concorrentes leem o mesmo MAX e colidem na unicidade.
+	AcquireSenhaGenerationLock(ctx context.Context, hashtext string) error
 	// Insert a global role (loja_id = NULL). Conflict target is the partial
 	// unique index idx_usuario_papeis_global on (usuario_id, papel_id)
 	// WHERE loja_id IS NULL.
@@ -29,6 +32,8 @@ type Querier interface {
 	CountActivePracasByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error)
 	CountActiveTicketPracasByPraca(ctx context.Context, pracaID uuid.UUID) (int64, error)
 	CountActiveTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error)
+	// Coberto por idx_tickets_loja_criado_em (loja_id, criado_em, id): o COUNT(*)
+	// por loja vira index-only scan em vez de full scan da tabela.
 	CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error)
 	CountUsuarioPracas(ctx context.Context, usuarioID uuid.UUID) (int64, error)
 	CreateEmpresa(ctx context.Context, arg CreateEmpresaParams) (CreateEmpresaRow, error)

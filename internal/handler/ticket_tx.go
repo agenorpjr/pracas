@@ -61,6 +61,13 @@ type ticketTxQuerier interface {
 	UpdateTicketPracaRechamar(ctx context.Context, arg querier.UpdateTicketPracaRechamarParams) (querier.TicketPraca, error)
 	UpdateTicketPracaRetirar(ctx context.Context, arg querier.UpdateTicketPracaRetirarParams) (querier.TicketPraca, error)
 	CheckAllPracasRetiradas(ctx context.Context, ticketID uuid.UUID) (bool, error)
+
+	// Criação de ticket (5.27): a geração de senha e os vínculos de praça
+	// acontecem na mesma transação, sem caminho alternativo.
+	AcquireSenhaGenerationLock(ctx context.Context, hashtext string) error
+	GetNextSenhaNumberTyped(ctx context.Context, arg querier.GetNextSenhaNumberTypedParams) (int32, error)
+	CreateTicket(ctx context.Context, arg querier.CreateTicketParams) (querier.CreateTicketRow, error)
+	CreateTicketPraca(ctx context.Context, arg querier.CreateTicketPracaParams) (querier.TicketPraca, error)
 }
 
 // txQuerierFactory vincula as queries a uma transação.

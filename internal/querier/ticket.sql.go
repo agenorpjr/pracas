@@ -13,6 +13,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acquireSenhaGenerationLock = `-- name: AcquireSenhaGenerationLock :exec
+SELECT pg_advisory_xact_lock(hashtext($1)::bigint)
+`
+
+// Serializa a geração de senha por loja+dia dentro da transação. Sem isso,
+// duas requisições concorrentes leem o mesmo MAX e colidem na unicidade.
+func (q *Queries) AcquireSenhaGenerationLock(ctx context.Context, hashtext string) error {
+	_, err := q.db.Exec(ctx, acquireSenhaGenerationLock, hashtext)
+	return err
+}
+
 const cancelTicket = `-- name: CancelTicket :one
 UPDATE tickets
 SET status = 'CANCELADO', atualizado_em = NOW()
@@ -70,6 +81,8 @@ FROM tickets
 WHERE loja_id = $1
 `
 
+// Coberto por idx_tickets_loja_criado_em (loja_id, criado_em, id): o COUNT(*)
+// por loja vira index-only scan em vez de full scan da tabela.
 func (q *Queries) CountTicketsByLoja(ctx context.Context, lojaID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countTicketsByLoja, lojaID)
 	var count int64

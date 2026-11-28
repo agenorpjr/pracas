@@ -56,13 +56,18 @@ type fakeTxQuerier struct {
 	ticketPracas []querier.TicketPraca
 	allRetiradas bool
 
+	// nextSequencia é o MAX(sequencia) atual da loja+dia no fake.
+	nextSequencia int32
+
 	err error
 
-	cancelCalls   int
-	finalizeCalls int
-	prontoCalls   int
-	rechamarCalls int
-	retirarCalls  int
+	cancelCalls       int
+	finalizeCalls     int
+	prontoCalls       int
+	rechamarCalls     int
+	retirarCalls      int
+	lockCalls         int
+	createTicketCalls int
 }
 
 func (f *fakeTxQuerier) GetTicketForUpdate(ctx context.Context, id uuid.UUID) (querier.GetTicketForUpdateRow, error) {
@@ -190,6 +195,63 @@ func (f *fakeTxQuerier) CheckAllPracasRetiradas(ctx context.Context, ticketID uu
 		return false, f.err
 	}
 	return f.allRetiradas, nil
+}
+
+func (f *fakeTxQuerier) AcquireSenhaGenerationLock(ctx context.Context, hashtext string) error {
+	f.lockCalls++
+	return f.err
+}
+
+func (f *fakeTxQuerier) GetNextSenhaNumberTyped(ctx context.Context, arg querier.GetNextSenhaNumberTypedParams) (int32, error) {
+	if f.err != nil {
+		return 0, f.err
+	}
+	return f.nextSequencia, nil
+}
+
+func (f *fakeTxQuerier) CreateTicket(ctx context.Context, arg querier.CreateTicketParams) (querier.CreateTicketRow, error) {
+	f.createTicketCalls++
+	if f.err != nil {
+		return querier.CreateTicketRow{}, f.err
+	}
+	now := time.Now()
+	if f.ticket == nil {
+		f.ticket = &querier.Ticket{ID: uuid.New()}
+	}
+	f.ticket.LojaID = arg.LojaID
+	f.ticket.NumeroSenha = arg.NumeroSenha
+	f.ticket.DataReferencia = arg.DataReferencia
+	f.ticket.Status = "ABERTO"
+	f.ticket.Sequencia = arg.Sequencia
+	f.ticket.CriadoEm = now
+	f.ticket.AtualizadoEm = now
+	return querier.CreateTicketRow{
+		ID:             f.ticket.ID,
+		LojaID:         f.ticket.LojaID,
+		NumeroSenha:    f.ticket.NumeroSenha,
+		DataReferencia: f.ticket.DataReferencia,
+		Status:         f.ticket.Status,
+		Sequencia:      f.ticket.Sequencia,
+		CriadoEm:       f.ticket.CriadoEm,
+		AtualizadoEm:   f.ticket.AtualizadoEm,
+	}, nil
+}
+
+func (f *fakeTxQuerier) CreateTicketPraca(ctx context.Context, arg querier.CreateTicketPracaParams) (querier.TicketPraca, error) {
+	if f.err != nil {
+		return querier.TicketPraca{}, f.err
+	}
+	now := time.Now()
+	tp := querier.TicketPraca{
+		ID:           uuid.New(),
+		TicketID:     arg.TicketID,
+		PracaID:      arg.PracaID,
+		Status:       "PENDENTE",
+		CriadoEm:     now,
+		AtualizadoEm: now,
+	}
+	f.ticketPracas = append(f.ticketPracas, tp)
+	return tp, nil
 }
 
 // attachFakeTx liga o protocolo transacional a um querier em memória.

@@ -11,6 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AuditLog struct {
+	ID        uuid.UUID   `json:"id"`
+	EmpresaID pgtype.UUID `json:"empresa_id"`
+	UsuarioID pgtype.UUID `json:"usuario_id"`
+	Acao      string      `json:"acao"`
+	Recurso   string      `json:"recurso"`
+	RecursoID pgtype.UUID `json:"recurso_id"`
+	Detalhes  []byte      `json:"detalhes"`
+	Ip        pgtype.Text `json:"ip"`
+	CriadoEm  time.Time   `json:"criado_em"`
+}
+
 type Empresa struct {
 	ID           uuid.UUID `json:"id"`
 	Nome         string    `json:"nome"`

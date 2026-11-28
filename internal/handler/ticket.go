@@ -104,17 +104,6 @@ func senhaFromResult(maxSeqResult interface{}) int {
 	}
 }
 
-func (h *Handler) generateNextSenha(ctx context.Context, lojaID uuid.UUID) (string, error) {
-	maxSeqResult, err := h.querier.GetNextSenhaNumber(ctx, querier.GetNextSenhaNumberParams{
-		LojaID:         lojaID,
-		DataReferencia: h.today(),
-	})
-	if err != nil {
-		return "", err
-	}
-	return generateSenha(senhaFromResult(maxSeqResult))
-}
-
 func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.GetClaims(r)
 	if !ok {
@@ -199,107 +188,62 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create ticket and ticket_pracas within transaction when db is available
-	if h.db != nil {
-		queries, ok := h.querier.(*querier.Queries)
-		if !ok {
-			log.Error().Msg("Querier does not support transactions")
-			http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
-			return
-		}
-
-		tx, err := h.db.Begin(r.Context())
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to begin transaction")
-			http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
-			return
-		}
-		defer tx.Rollback(r.Context())
-
-		today := h.today()
-
-		// Serializa a geração de senha por loja+dia. Sem isso, duas
-		// requisições concorrentes leem o mesmo MAX e colidem na unicidade.
-		lockKey := lojaID.String() + ":" + today.Time.Format("2006-01-02")
-		if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`, lockKey); err != nil {
-			log.Error().Err(err).Msg("Failed to acquire senha generation lock")
-			http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
-			return
-		}
-
-		qtx := queries.WithTx(tx)
-
-		// Get next sequence number using typed query
-		maxSeq, err := qtx.GetNextSenhaNumberTyped(r.Context(), querier.GetNextSenhaNumberTypedParams{
-			LojaID:         lojaID,
-			DataReferencia: today,
-		})
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to generate senha")
-			http.Error(w, "Failed to generate senha", http.StatusInternalServerError)
-			return
-		}
-
-		// Generate senha from sequence number
-		senha, err := generateSenha(int(maxSeq))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-
-		// Create ticket using sqlc query with sequencia
-		ticket, err := qtx.CreateTicket(r.Context(), querier.CreateTicketParams{
-			LojaID:         lojaID,
-			NumeroSenha:    senha,
-			DataReferencia: today,
-			Sequencia:      maxSeq + 1,
-		})
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to create ticket")
-			http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
-			return
-		}
-		ticketID := ticket.ID
-
-		// Create ticket_pracas for each praca within transaction
-		for _, pracaID := range req.PracaIDs {
-			_, err := tx.Exec(r.Context(),
-				`INSERT INTO ticket_pracas (ticket_id, praca_id, status)
-				 VALUES ($1, $2, 'PENDENTE')`,
-				ticketID, pracaID,
-			)
-			if err != nil {
-				log.Error().Err(err).Str("praca_id", pracaID.String()).Msg("Failed to create ticket_praca")
-				http.Error(w, "Failed to create ticket pracas", http.StatusInternalServerError)
-				return
-			}
-		}
-
-		// Commit transaction
-		if err := tx.Commit(r.Context()); err != nil {
-			log.Error().Err(err).Msg("Failed to commit transaction")
-			http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
-			return
-		}
-
-		h.Metrics().TicketCreated()
-
-		// Return full ticket with pracas
-		h.writeTicketResponse(w, r, ticketID)
+	// Criação sempre transacional (5.27): senha, ticket e vínculos de praça no
+	// mesmo commit. Não existe caminho alternativo em produção.
+	if h.txBeginner == nil || h.txQueries == nil {
+		log.Error().Msg("Transactional path unavailable for ticket creation")
+		http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
 		return
 	}
 
-	// Fallback for tests without db connection
-	senha, err := h.generateNextSenha(r.Context(), lojaID)
+	tx, err := h.txBeginner.Begin(r.Context())
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to begin transaction")
+		http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
+		return
+	}
+	// Rollback é no-op após commit bem-sucedido.
+	defer func() { _ = tx.Rollback(r.Context()) }()
+
+	qtx := h.txQueries.WithTx(tx)
+	if qtx == nil {
+		log.Error().Msg("Transactional querier unavailable for ticket creation")
+		http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
+		return
+	}
+
+	today := h.today()
+
+	// Serializa a geração de senha por loja+dia. Sem isso, duas requisições
+	// concorrentes leem o mesmo MAX e colidem na unicidade.
+	lockKey := lojaID.String() + ":" + today.Time.Format("2006-01-02")
+	if err := qtx.AcquireSenhaGenerationLock(r.Context(), lockKey); err != nil {
+		log.Error().Err(err).Msg("Failed to acquire senha generation lock")
+		http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
+		return
+	}
+
+	maxSeq, err := qtx.GetNextSenhaNumberTyped(r.Context(), querier.GetNextSenhaNumberTypedParams{
+		LojaID:         lojaID,
+		DataReferencia: today,
+	})
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to generate senha")
 		http.Error(w, "Failed to generate senha", http.StatusInternalServerError)
 		return
 	}
-	ticket, err := h.querier.CreateTicket(r.Context(), querier.CreateTicketParams{
+
+	senha, err := generateSenha(int(maxSeq))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+
+	ticket, err := qtx.CreateTicket(r.Context(), querier.CreateTicketParams{
 		LojaID:         lojaID,
 		NumeroSenha:    senha,
-		DataReferencia: h.today(),
+		DataReferencia: today,
+		Sequencia:      maxSeq + 1,
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to create ticket")
@@ -307,22 +251,25 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create ticket_pracas for each praca
 	for _, pracaID := range req.PracaIDs {
-		_, err := h.querier.CreateTicketPraca(r.Context(), querier.CreateTicketPracaParams{
+		if _, err := qtx.CreateTicketPraca(r.Context(), querier.CreateTicketPracaParams{
 			TicketID: ticket.ID,
 			PracaID:  pracaID,
-		})
-		if err != nil {
+		}); err != nil {
 			log.Error().Err(err).Str("praca_id", pracaID.String()).Msg("Failed to create ticket_praca")
 			http.Error(w, "Failed to create ticket pracas", http.StatusInternalServerError)
 			return
 		}
 	}
 
+	if err := tx.Commit(r.Context()); err != nil {
+		log.Error().Err(err).Msg("Failed to commit transaction")
+		http.Error(w, "Failed to create ticket", http.StatusInternalServerError)
+		return
+	}
+
 	h.Metrics().TicketCreated()
 
-	// Return full ticket with pracas
 	h.writeTicketResponse(w, r, ticket.ID)
 }
 
@@ -602,6 +549,9 @@ func (h *Handler) CallTicketForPraca(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ticketStatus == "FINALIZADO" {
+			// Regra de negócio (5.26): rechamar um ticket finalizado no mesmo dia
+			// é permitido e reabre o ticket. O operador pode ter finalizado por
+			// engano ou o cliente voltou a buscar o pedido.
 			if _, err := tx.Exec(r.Context(), `
 				UPDATE tickets SET status = 'ABERTO', finalizado_em = NULL, atualizado_em = NOW()
 				WHERE id = $1`, ticketID); err != nil {

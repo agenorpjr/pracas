@@ -164,6 +164,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.48 Sidebar com "Sair" fixo | ✅ | sidebar em `h-screen` + `sticky`, nav com scroll próprio e rodapé sempre visível |
 | 5.49 Criar usuário em modal | ✅ | um único "Novo usuário" com seletor de papel (Operador/Painel); formulários inline removidos |
 | 5.50 Super-admin fora de `/dashboard` | ✅ | `is_platform_admin` é redirecionado para `/plataforma` (sem lojas no escopo, a tela de usuários não carregava praças) |
+| 5.51 Painel sem badge "CP" | ✅ | cabeçalho do painel público mostra só o nome da loja |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
@@ -442,6 +443,13 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Correção**: [`/dashboard`](../web/src/app/dashboard/page.tsx) e [`/dashboard/usuarios`](../web/src/app/dashboard/usuarios/page.tsx) redirecionam `is_platform_admin` para `/plataforma` — o super-admin gerencia empresas, não lojas/usuários de um tenant.
 - **UX do modal**: sem lojas, a mensagem agora orienta e oferece "Ir para Lojas"; sem praças na loja escolhida, sugere trocar de loja ou cadastrar uma praça.
 - **Validação**: teste temporário confirmando o redirect de `/dashboard` e `/dashboard/usuarios` para `/plataforma`; modal com tenant admin continua carregando as praças; Playwright 4/4.
+
+### 2.28 Sessão 2026-11-30 — Ajustes visuais do painel
+
+#### 5.51 Remover badge "CP" do painel público ✅
+- **Problema**: o cabeçalho do painel exibia um quadrado verde com "CP" (iniciais de Chamada Praças) antes do nome do estabelecimento — sem significado para quem está no salão.
+- **Solução** ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)): o badge foi removido; o cabeçalho mostra apenas o nome da loja (uppercase, com sombra), mantendo status "Ao vivo", relógio, tela cheia e sair.
+- **Validação**: teste temporário garantindo que o texto "CP" não existe mais no painel + screenshot em 1280×720; Playwright 4/4.
 
 ---
 
@@ -729,6 +737,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 42. ~~5.48 Sidebar com "Sair" fixo~~ ✅ (`h-screen` + `sticky`, nav com scroll e rodapé sempre visível)
 43. ~~5.49 Criar usuário em modal~~ ✅ (seletor de papel, praças só para operador)
 44. ~~5.50 Super-admin fora de `/dashboard`~~ ✅ (redirect para `/plataforma`)
+45. ~~5.51 Painel sem badge "CP"~~ ✅ (cabeçalho só com o nome da loja)
 
 ---
 

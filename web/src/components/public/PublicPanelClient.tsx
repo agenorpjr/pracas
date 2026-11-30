@@ -195,12 +195,7 @@ export function PublicPanelClient({ lojaId, initialSnapshot }: PublicPanelClient
     >
       {/* Header */}
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-lg shadow-emerald-500/20">
-            <span className="text-xl font-bold text-white">CP</span>
-          </div>
-          <h1 className="text-[clamp(1.5rem,2.4vw,2.5rem)] font-bold uppercase leading-none tracking-wide text-slate-900 [text-shadow:0_2px_8px_rgba(71,85,105,0.35)]">{snapshot.loja.nome}</h1>
-        </div>
+        <h1 className="text-[clamp(1.5rem,2.4vw,2.5rem)] font-bold uppercase leading-none tracking-wide text-slate-900 [text-shadow:0_2px_8px_rgba(71,85,105,0.35)]">{snapshot.loja.nome}</h1>
 
         <div className="flex items-center gap-3">
           <div

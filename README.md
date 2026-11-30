@@ -1,5 +1,7 @@
 # Chamada Praças
 
+[![CI](https://github.com/agenorpjr/pracas/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/agenorpjr/pracas/actions/workflows/ci.yml)
+
 SaaS **multi-tenant** para chamada de senhas por praças de preparação em restaurantes.
 Cada empresa (tenant) tem lojas; cada loja tem praças; o operador chama comandas e o
 painel público exibe em tempo real via SSE.

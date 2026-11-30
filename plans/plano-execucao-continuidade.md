@@ -170,9 +170,10 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.54 Export CSV do histórico | ✅ | botão "Exportar CSV" na operação; rota Next repassa o token e formata horários no fuso da operação |
 | 5.55 Excluir empresa (hard delete) | ✅ | `DELETE /api/v1/empresas/{id}` (super-admin), bloqueia plataforma e lojas ativas, modal com confirmação por nome |
 | 5.56 Métricas por loja | ✅ | `loja_id` em `tickets_created_total` e `sse_clients`; painéis "por loja" e "top 5 lojas" no Grafana |
+| 5.57 Badge de CI no README | ✅ | badge do workflow `ci.yml` (branch `master`) no topo do README |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e métricas por loja.
+Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e canal real do Alertmanager em produção.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -455,6 +456,12 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Problema**: o cabeçalho do painel exibia um quadrado verde com "CP" (iniciais de Chamada Praças) antes do nome do estabelecimento — sem significado para quem está no salão.
 - **Solução** ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)): o badge foi removido; o cabeçalho mostra apenas o nome da loja (uppercase, com sombra), mantendo status "Ao vivo", relógio, tela cheia e sair.
 - **Validação**: teste temporário garantindo que o texto "CP" não existe mais no painel + screenshot em 1280×720; Playwright 4/4.
+
+### 2.34 Sessão 2026-11-30 — Badge de CI no README
+
+#### 5.57 Badge de CI ✅
+- **Solução**: badge do GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) no topo do [`README.md`](../README.md), apontando para a branch `master`.
+- **Pendências operacionais** (fora do código): renomear `master` → `main` (exige atualizar o badge e o remote) e configurar um canal real do Alertmanager em produção (remover o `webhook-sink`).
 
 ### 2.33 Sessão 2026-11-30 — Métricas por loja
 
@@ -799,6 +806,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 48. ~~5.54 Export CSV do histórico~~ ✅ (botão na operação, rota autenticada e horários no fuso da operação)
 49. ~~5.55 Excluir empresa (hard delete)~~ ✅ (super-admin, bloqueia plataforma/lojas ativas, confirmação por nome e cascata transacional)
 50. ~~5.56 Métricas por loja~~ ✅ (`loja_id` em tickets/SSE, alerta agregado e painéis "top lojas" no Grafana)
+51. ~~5.57 Badge de CI no README~~ ✅ (workflow `ci.yml`, branch `master`)
 
 ---
 

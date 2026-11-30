@@ -38,8 +38,11 @@ export default async function ProductionPage({ params }: ProductionPageProps) {
     <div className="mx-auto w-full max-w-5xl">
       <header className="mb-7 flex flex-wrap items-start justify-between gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
         <div>
-          <h1 className="text-heading text-3xl font-semibold text-[var(--color-text-primary)]">{context.data.loja.nome}</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Produção — {context.data.praca.nome}</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--color-primary)]">Produção</p>
+          <h1 className="text-heading mt-1 text-4xl font-semibold leading-tight text-[var(--color-text-primary)]">
+            {context.data.praca.nome}
+          </h1>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{context.data.loja.nome}</p>
         </div>
         <form action={logout}><Button type="submit" variant="outline"><LogOut className="mr-2 h-4 w-4" aria-hidden="true" />Sair</Button></form>
       </header>

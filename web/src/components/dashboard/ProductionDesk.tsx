@@ -1,8 +1,8 @@
 "use client";
 
-import { FormEvent, useCallback, useState, useRef } from "react";
+import { FormEvent, useCallback, useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2, RefreshCw, Calendar, Filter, X, CheckCircle, Bell } from "lucide-react";
+import { AlertCircle, Loader2, RefreshCw, Calendar, Filter, X, CheckCircle, Bell, ListOrdered } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -67,6 +67,27 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
   const inputRef = useRef<HTMLInputElement>(null);
   const calledTickets = snapshot.pracas.find((praca) => praca.id === pracaId)?.tickets ?? [];
 
+  // Mantém o cursor no campo de chamada: o operador digita a senha e aperta
+  // Enter sem precisar clicar no input a cada comanda.
+  const focusInput = useCallback(() => {
+    const active = document.activeElement as HTMLElement | null;
+    // Não rouba o foco de outro campo (ex.: datas do histórico).
+    if (active && active !== document.body && active.tagName === "INPUT" && active !== inputRef.current) return;
+    inputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    focusInput();
+    window.addEventListener("focus", focusInput);
+    return () => window.removeEventListener("focus", focusInput);
+  }, [focusInput]);
+
+  // O input fica desabilitado durante a chamada; ao reabilitar, devolve o foco
+  // (focar enquanto disabled não tem efeito).
+  useEffect(() => {
+    if (!isSearching) focusInput();
+  }, [focusInput, isSearching]);
+
   // History state
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<TicketHistoryItem[]>([]);
@@ -94,7 +115,6 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
       setLookup(result.data);
       // Clear input after successful call
       setNumero("");
-      inputRef.current?.focus();
     } catch {
       setLookup(null);
       setLookupError({ ok: false, error: "unavailable", message: "Falha ao chamar a comanda" });
@@ -131,8 +151,9 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
       setOperationError({ ok: false, error: "unavailable", message: "Falha ao atualizar o ticket" });
     } finally {
       setBusyId(null);
+      focusInput();
     }
-  }, [busyId, pracaId, router]);
+  }, [busyId, focusInput, pracaId, router]);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -155,7 +176,8 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
     const next = !showHistory;
     setShowHistory(next);
     if (next) void loadHistory();
-  }, [showHistory, loadHistory]);
+    focusInput();
+  }, [focusInput, showHistory, loadHistory]);
 
   const activeLookup = lookup && lookup.status !== "RETIRADO";
   return (
@@ -193,15 +215,20 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
                 onChange={(event) => setNumero(event.target.value)}
                 maxLength={64}
                 autoComplete="off"
+                autoFocus
                 placeholder="Ex: A001"
-                className="h-14 text-xl font-mono text-center sm:text-left"
+                className="h-16 text-2xl font-mono text-center sm:text-left"
                 disabled={isSearching}
               />
+              <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">
+                Digite a senha e pressione Enter — o cursor permanece neste campo.
+              </p>
             </div>
             <Button
               type="submit"
+              variant="brand"
               disabled={isSearching || !numero.trim()}
-              className="h-14 min-w-[180px] text-lg font-medium gap-2 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)]"
+              className="h-14 min-w-[180px] text-lg font-medium gap-2"
               size="default"
             >
               {isSearching ? (
@@ -234,7 +261,8 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
                   </div>
                   <div>
                     <p className="text-sm text-[var(--color-text-secondary)]">Status nesta praça:</p>
-                    <p className="font-semibold text-lg">{getStatusBadge(lookup.status)}</p>
+                    {/* Badge renderiza <div>: não pode ficar dentro de <p>. */}
+                    <div className="font-semibold text-lg">{getStatusBadge(lookup.status)}</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -284,7 +312,7 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
           <div className="flex items-center justify-between">
             <div>
               <CardTitle className="text-heading text-lg font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
-                <Bell className="h-5 w-5 text-[var(--color-primary)]" />
+                <ListOrdered className="h-5 w-5 text-[var(--color-primary)]" />
                 Chamados nesta praça
               </CardTitle>
               <CardDescription className="text-ui text-sm text-[var(--color-text-secondary)]">
@@ -305,8 +333,8 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
               {calledTickets.map((ticket) => (
                 <li key={ticket.ticket_praca_id} className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] transition-all hover:border-[var(--color-primary)]/50">
                   <div className="flex items-center gap-4">
-                    <div className="p-3 rounded-lg bg-[var(--color-primary)]/10">
-                      <span className="font-mono text-2xl font-bold text-[var(--color-primary)]">{ticket.numero_senha}</span>
+                    <div className="rounded-lg bg-[var(--color-primary)]/10 px-4 py-2">
+                      <span className="font-mono text-3xl font-bold text-[var(--color-primary)]">{ticket.numero_senha}</span>
                     </div>
                     <div>
                       <p className="text-xs text-[var(--color-text-secondary)] flex items-center gap-1">
@@ -334,7 +362,7 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
                       )}
                     </Button>
                     <Button
-                      variant="destructive"
+                      variant="success"
                       onClick={() => operate(ticket.ticket_id, "retirar")}
                       disabled={busyId !== null}
                       className="gap-2 h-10"

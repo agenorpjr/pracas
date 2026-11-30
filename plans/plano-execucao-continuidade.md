@@ -165,6 +165,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.49 Criar usuário em modal | ✅ | um único "Novo usuário" com seletor de papel (Operador/Painel); formulários inline removidos |
 | 5.50 Super-admin fora de `/dashboard` | ✅ | `is_platform_admin` é redirecionado para `/plataforma` (sem lojas no escopo, a tela de usuários não carregava praças) |
 | 5.51 Painel sem badge "CP" | ✅ | cabeçalho do painel público mostra só o nome da loja |
+| 5.52 Tela de operar praça | ✅ | praça em destaque, input sempre focado (Enter para chamar) e cards mais legíveis |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
@@ -450,6 +451,15 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Problema**: o cabeçalho do painel exibia um quadrado verde com "CP" (iniciais de Chamada Praças) antes do nome do estabelecimento — sem significado para quem está no salão.
 - **Solução** ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)): o badge foi removido; o cabeçalho mostra apenas o nome da loja (uppercase, com sombra), mantendo status "Ao vivo", relógio, tela cheia e sair.
 - **Validação**: teste temporário garantindo que o texto "CP" não existe mais no painel + screenshot em 1280×720; Playwright 4/4.
+
+### 2.29 Sessão 2026-11-30 — Melhorias na tela de operar praça
+
+#### 5.52 Operação: hierarquia, foco e legibilidade ✅
+- **Praça em destaque** ([`page.tsx`](../web/src/app/operacao/lojas/[lojaId]/pracas/[pracaId]/page.tsx)): a praça virou o `h1` (`text-4xl`) com a sobrancelha "Produção"; a loja ficou como linha secundária.
+- **Input sempre focado** ([`ProductionDesk.tsx`](../web/src/components/dashboard/ProductionDesk.tsx)): `autoFocus` + `focusInput()` no mount, no `window.focus`, após cada ação (rechamar/retirada) e quando a chamada termina (o input fica `disabled` durante a requisição, então o foco é devolvido no efeito de `isSearching`). O operador digita a senha e aperta Enter sem clicar. O helper não rouba o foco de outros campos (ex.: datas do histórico).
+- **Cards mais legíveis**: input maior (`h-16 text-2xl`) com dica "Digite a senha e pressione Enter"; número da comanda em `text-3xl`; "Retirada" passou de vermelho (`destructive`) para a nova variante `success` (verde) — vermelho sugeria ação destrutiva; ícone próprio (`ListOrdered`) no card de chamados para não repetir o sino do card de chamada.
+- **Bug de hidratação corrigido**: o `Badge` (que renderiza `<div>`) estava dentro de um `<p>` no painel de status, gerando erro de nesting do React e perda de foco; virou `<div>`.
+- **Validação**: teste temporário digitando sem clicar (antes e depois da chamada) + screenshot em 1280×900; Playwright 4/4.
 
 ---
 
@@ -738,6 +748,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 43. ~~5.49 Criar usuário em modal~~ ✅ (seletor de papel, praças só para operador)
 44. ~~5.50 Super-admin fora de `/dashboard`~~ ✅ (redirect para `/plataforma`)
 45. ~~5.51 Painel sem badge "CP"~~ ✅ (cabeçalho só com o nome da loja)
+46. ~~5.52 Tela de operar praça~~ ✅ (praça em destaque, input sempre focado, cards legíveis)
 
 ---
 

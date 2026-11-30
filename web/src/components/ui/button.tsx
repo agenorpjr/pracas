@@ -19,6 +19,8 @@ const buttonVariants = cva(
         // Ação discreta de saída (sidebar): contorno neutro em repouso,
         // vermelha no hover.
         dangerGhost: "border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-error)] hover:bg-[var(--color-error-bg)] hover:text-[var(--color-error)] focus-visible:ring-[var(--color-error)]",
+        // Confirmação positiva (ex.: retirada de comanda).
+        success: "bg-[var(--color-success)] text-white hover:bg-emerald-700 focus-visible:ring-[var(--color-success)]",
       },
       size: {
         default: "h-10 px-4 py-2",

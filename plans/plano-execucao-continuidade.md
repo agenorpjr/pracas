@@ -160,6 +160,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.44 CI (GitHub Actions) | ✅ | `.github/workflows/ci.yml`: backend, integração (Postgres descartável), web e stack (E2E + k6 smoke) |
 | 5.45 Alertmanager | ✅ | entrega dos alertas com agrupamento/deduplicação/inibição; webhook plugável + e-mail opt-in por env |
 | 5.46 TTL do seq SSE no Redis | ✅ | `INCR` + `PEXPIRE` atômicos (`SSE_SEQ_TTL`, default 24h); painel ressincroniza se o seq reiniciar |
+| 5.47 Filtro de empresas inativas | ✅ | `/plataforma` oculta inativas por padrão; toggle "Mostrar inativas (N)" revela |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
@@ -402,6 +403,15 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Reset do seq**: se a chave expirar (loja ociosa), o contador reinicia em 1. O painel passou a tratar `seq` **menor** que o último como reset e ressincroniza via snapshot ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)); `seq` igual continua sendo ignorado como duplicata.
 - **Testes**: `TestRedisBusSeqKeyHasTTL` e `TestRedisBusSeqKeyUsesDefaultTTL` (miniredis) + `TestLoadReadsSSESeqTTL` (config). Validado também contra o Redis real do stack de dev (`TEST_REDIS_URL`): chave criada com TTL ~24h e API logando `seq_ttl=86400000`.
 - **Config**: `SSE_SEQ_TTL` documentado em [`.env.example`](../.env.example), [`.env.production.example`](../.env.production.example) e nos composes de dev/prod.
+
+### 2.24 Sessão 2026-11-30 — Filtro de empresas inativas
+
+#### 5.47 Filtro de empresas inativas na plataforma ✅
+- **Problema**: a lista de `/plataforma` mostrava todas as empresas, incluindo as desativadas (e o resíduo de tenants criados pelos testes E2E), poluindo a visão do super-admin.
+- **Solução** ([`EmpresasAdmin.tsx`](../web/src/components/plataforma/EmpresasAdmin.tsx)): as inativas ficam **ocultas por padrão**; o botão "Mostrar inativas (N)" (com `aria-pressed`) alterna a exibição. Os cards de resumo continuam contando todas.
+- **Estados vazios**: "Nenhuma empresa cadastrada ainda" (lista vazia) e "Nenhuma empresa ativa" (só inativas, com dica do toggle).
+- **Feedback**: ao desativar, a mensagem de sucesso orienta a usar o toggle para ver a empresa.
+- **Teste**: [`plataforma.spec.ts`](../e2e/tests/plataforma.spec.ts) desativa a empresa criada, confirma que ela sai da lista e que o toggle a revela de novo.
 
 ---
 
@@ -685,6 +695,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 38. ~~5.43 Suítes de integração restauradas~~ ✅ (papéis fixos do trigger, `sequencia` e usuário real nos claims)
 39. ~~5.45 Alertmanager~~ ✅ (webhook plugável + e-mail opt-in por env, com inibição de sintomas)
 40. ~~5.46 TTL das chaves `chamada_pracas:sse:seq:*` no Redis~~ ✅ (`INCR` + `PEXPIRE` atômicos, `SSE_SEQ_TTL` default 24h)
+41. ~~5.47 Filtro de empresas inativas~~ ✅ (ocultas por padrão, toggle "Mostrar inativas")
 
 ---
 

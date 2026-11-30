@@ -71,4 +71,15 @@ test("plataforma: super-admin cria empresa + admin", async ({ page }) => {
 
   // O super-admin também edita o próprio perfil.
   await expect(page.getByText("Meu perfil (super-admin)")).toBeVisible();
+
+  // Filtro de inativas: desativar tira a empresa da lista; o toggle revela.
+  const nomeEditado = `${nomeEmpresa} Editada`;
+  await page
+    .getByRole("row", { name: new RegExp(nomeEditado) })
+    .getByRole("button", { name: "Desativar" })
+    .click();
+  await expect(page.getByRole("cell", { name: nomeEditado })).toHaveCount(0);
+
+  await page.getByRole("button", { name: /Mostrar inativas/ }).click();
+  await expect(page.getByRole("cell", { name: nomeEditado })).toBeVisible();
 });

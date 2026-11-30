@@ -2,7 +2,7 @@
 
 import { FormEvent, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Pencil, Plus, Power, PowerOff, ShieldCheck } from "lucide-react";
+import { Building2, Eye, EyeOff, Pencil, Plus, Power, PowerOff, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -32,6 +32,9 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
   const [error, setError] = useState(initialError);
   const [success, setSuccess] = useState("");
   const [open, setOpen] = useState(false);
+  // Inativas ficam ocultas por padrão: a lista é de tenants gerenciados, e
+  // empresas desativadas (inclusive resíduo de testes) só poluem a visão.
+  const [mostrarInativas, setMostrarInativas] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingEmpresa, setEditingEmpresa] = useState<EmpresaResponse | null>(null);
   const [editNome, setEditNome] = useState("");
@@ -54,6 +57,8 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
   const [formError, setFormError] = useState("");
 
   const ativas = empresas.filter((e) => e.ativo).length;
+  const inativas = empresas.length - ativas;
+  const visiveis = mostrarInativas ? empresas : empresas.filter((e) => e.ativo);
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -169,6 +174,11 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
         return;
       }
       setEmpresas((current) => current.map((e) => (e.id === empresa.id ? result.data : e)));
+      setSuccess(
+        result.data.ativo
+          ? `Empresa "${result.data.nome}" ativada.`
+          : `Empresa "${result.data.nome}" desativada. Ative "Mostrar inativas" para vê-la na lista.`,
+      );
     } catch {
       setError({ error: "unavailable", message: "Não foi possível atualizar a empresa." });
     } finally {
@@ -195,7 +205,7 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
       <StatGrid>
         <StatCard label="Empresas" value={empresas.length} icon={Building2} />
         <StatCard label="Ativas" value={ativas} icon={ShieldCheck} tone="success" />
-        <StatCard label="Inativas" value={empresas.length - ativas} icon={PowerOff} tone="muted" />
+        <StatCard label="Inativas" value={inativas} icon={PowerOff} tone="muted" />
       </StatGrid>
 
       {success && <SuccessAlert>{success}</SuccessAlert>}
@@ -203,9 +213,26 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
 
       <Card className="border-[var(--color-border)] bg-[var(--color-surface)]">
         <CardHeader className="pb-4">
-          <CardTitle className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">
-            Empresas cadastradas
-          </CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">
+              Empresas cadastradas
+            </CardTitle>
+            <Button
+              type="button"
+              variant={mostrarInativas ? "brand" : "outline"}
+              size="sm"
+              className="h-8 gap-1"
+              aria-pressed={mostrarInativas}
+              onClick={() => setMostrarInativas((current) => !current)}
+            >
+              {mostrarInativas ? (
+                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {mostrarInativas ? "Ocultar inativas" : `Mostrar inativas (${inativas})`}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="pt-0">
           {empresas.length === 0 ? (
@@ -213,6 +240,14 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
               <Building2 className="mx-auto mb-3 h-12 w-12 text-[var(--color-text-tertiary)]" aria-hidden="true" />
               <p className="text-[var(--color-text-secondary)]">Nenhuma empresa cadastrada ainda.</p>
               <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">Clique em “Nova empresa” para começar.</p>
+            </div>
+          ) : visiveis.length === 0 ? (
+            <div className="py-12 text-center">
+              <PowerOff className="mx-auto mb-3 h-12 w-12 text-[var(--color-text-tertiary)]" aria-hidden="true" />
+              <p className="text-[var(--color-text-secondary)]">Nenhuma empresa ativa.</p>
+              <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">
+                Use “Mostrar inativas” para ver as empresas desativadas.
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -227,7 +262,7 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
                   </tr>
                 </thead>
                 <tbody>
-                  {empresas.map((empresa) => (
+                  {visiveis.map((empresa) => (
                     <tr key={empresa.id} className="border-b border-[var(--color-border)] last:border-0">
                       <td className="px-3 py-3 font-medium text-[var(--color-text-primary)]">{empresa.nome}</td>
                       <td className="px-3 py-3 font-mono text-xs text-[var(--color-text-secondary)]">{empresa.cnpj}</td>

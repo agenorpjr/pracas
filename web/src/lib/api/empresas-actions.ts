@@ -2,6 +2,7 @@
 
 import {
   createEmpresaComAdmin,
+  deleteEmpresa,
   getEmpresaAdmin,
   listEmpresas,
   updateEmpresa,
@@ -43,4 +44,8 @@ export async function updateEmpresaAdminAction(
 
 export async function updateEmpresaAtivoAction(id: string, ativo: boolean): Promise<EmpresaResult<EmpresaResponse>> {
   return updateEmpresaAtivo(id, ativo);
+}
+
+export async function deleteEmpresaAction(id: string): Promise<EmpresaResult<{ id: string }>> {
+  return deleteEmpresa(id);
 }

@@ -2,7 +2,7 @@
 
 import { FormEvent, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Eye, EyeOff, Pencil, Plus, Power, PowerOff, ShieldCheck } from "lucide-react";
+import { Building2, Eye, EyeOff, Pencil, Plus, Power, PowerOff, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -11,6 +11,7 @@ import { ErrorAlert, SuccessAlert } from "@/components/ui/feedback";
 import { Modal } from "@/components/ui/modal";
 import {
   createEmpresaComAdminAction,
+  deleteEmpresaAction,
   getEmpresaAdminAction,
   updateEmpresaAction,
   updateEmpresaAdminAction,
@@ -47,6 +48,11 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
   const [editAdminNome, setEditAdminNome] = useState("");
   const [editAdminEmail, setEditAdminEmail] = useState("");
   const [editAdminSenha, setEditAdminSenha] = useState("");
+  // Hard delete: exige digitar o nome exato da empresa para confirmar.
+  const [deletingEmpresa, setDeletingEmpresa] = useState<EmpresaResponse | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const [nome, setNome] = useState("");
   const [cnpj, setCnpj] = useState("");
@@ -186,6 +192,38 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
     }
   }
 
+  function startDelete(empresa: EmpresaResponse) {
+    setDeletingEmpresa(empresa);
+    setDeleteConfirm("");
+    setDeleteError("");
+  }
+
+  async function handleDelete(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!deletingEmpresa || deleteBusy) return;
+    if (deleteConfirm.trim() !== deletingEmpresa.nome) {
+      setDeleteError("Digite o nome exato da empresa para confirmar.");
+      return;
+    }
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      const result = await deleteEmpresaAction(deletingEmpresa.id);
+      if (!result.ok) {
+        setDeleteError(result.message);
+        return;
+      }
+      setEmpresas((current) => current.filter((e) => e.id !== deletingEmpresa.id));
+      setSuccess(`Empresa "${deletingEmpresa.nome}" excluída definitivamente.`);
+      setDeletingEmpresa(null);
+      router.refresh();
+    } catch {
+      setDeleteError("Não foi possível excluir a empresa.");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -299,6 +337,16 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
                               <Power className="h-3.5 w-3.5" aria-hidden="true" />
                             )}
                             {empresa.ativo ? "Desativar" : "Ativar"}
+                          </Button>
+                          <Button
+                            variant="dangerGhost"
+                            size="sm"
+                            className="h-8 gap-1"
+                            onClick={() => startDelete(empresa)}
+                            disabled={busyId === empresa.id}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Excluir
                           </Button>
                         </div>
                       </td>
@@ -475,6 +523,42 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
             </Button>
             <Button type="submit" variant="brand" disabled={editBusy}>
               {editBusy ? "Salvando…" : "Salvar"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deletingEmpresa)}
+        onClose={() => setDeletingEmpresa(null)}
+        title="Excluir empresa"
+        description="Ação permanente: remove lojas, praças, comandas, usuários e sessões da empresa."
+      >
+        <form onSubmit={handleDelete} className="space-y-4">
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            Para confirmar, digite o nome{" "}
+            <strong className="text-[var(--color-text-primary)]">{deletingEmpresa?.nome}</strong>.
+          </p>
+          <Field label="Nome da empresa">
+            <input
+              required
+              value={deleteConfirm}
+              onChange={(e) => setDeleteConfirm(e.target.value)}
+              className={inputClass}
+              autoComplete="off"
+            />
+          </Field>
+          {deleteError && <ErrorAlert>{deleteError}</ErrorAlert>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setDeletingEmpresa(null)} disabled={deleteBusy}>
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={deleteBusy || deleteConfirm.trim() !== (deletingEmpresa?.nome ?? "")}
+            >
+              {deleteBusy ? "Excluindo…" : "Excluir definitivamente"}
             </Button>
           </div>
         </form>

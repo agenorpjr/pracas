@@ -20,6 +20,7 @@ import (
 
 type mockQuerier struct {
 	usuario *querier.Usuario
+	empresa *querier.GetEmpresaRow
 	err     error
 }
 
@@ -79,6 +80,9 @@ func (m *mockQuerier) CreateEmpresa(ctx context.Context, arg querier.CreateEmpre
 	return querier.CreateEmpresaRow{}, nil
 }
 func (m *mockQuerier) GetEmpresa(ctx context.Context, id uuid.UUID) (querier.GetEmpresaRow, error) {
+	if m.empresa != nil {
+		return *m.empresa, nil
+	}
 	return querier.GetEmpresaRow{}, nil
 }
 func (m *mockQuerier) GetEmpresaByCNPJ(ctx context.Context, cnpj string) (querier.GetEmpresaByCNPJRow, error) {

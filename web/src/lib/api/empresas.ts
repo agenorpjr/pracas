@@ -153,6 +153,30 @@ export async function updateEmpresaAtivo(id: string, ativo: boolean): Promise<Em
   return updateEmpresa(id, { ativo });
 }
 
+// Hard delete do tenant (super-admin). O backend recusa a empresa da plataforma
+// e empresas com lojas ativas; a mensagem do 409 é repassada ao usuário.
+export async function deleteEmpresa(id: string): Promise<EmpresaResult<{ id: string }>> {
+  const token = await getToken();
+  if (!token) return { ok: false, error: "unauthorized", message: "Sessão não encontrada" };
+  try {
+    const res = await fetchWithTimeout(`${BACKEND_URL}/api/v1/empresas/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (res.status === 204) return { ok: true, data: { id } };
+    if (res.status === 409) {
+      const text = (await res.text()).trim();
+      return { ok: false, error: "conflict", message: text || "Não foi possível excluir a empresa." };
+    }
+    const mapped = mapStatus(res.status, "excluir empresas");
+    if (mapped) return mapped;
+    return { ok: false, error: "unavailable", message: "Serviço indisponível no momento" };
+  } catch {
+    return { ok: false, error: "unavailable", message: "Serviço indisponível no momento" };
+  }
+}
+
 export async function getEmpresaAdmin(id: string): Promise<EmpresaResult<EmpresaAdminDetail>> {
   const token = await getToken();
   if (!token) return { ok: false, error: "unauthorized", message: "Sessão não encontrada" };

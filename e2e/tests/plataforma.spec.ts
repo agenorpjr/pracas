@@ -82,4 +82,21 @@ test("plataforma: super-admin cria empresa + admin", async ({ page }) => {
 
   await page.getByRole("button", { name: /Mostrar inativas/ }).click();
   await expect(page.getByRole("cell", { name: nomeEditado })).toBeVisible();
+
+  // Hard delete: exige digitar o nome exato e remove a empresa da lista.
+  await page
+    .getByRole("row", { name: new RegExp(nomeEditado) })
+    .getByRole("button", { name: "Excluir" })
+    .click();
+  const deleteDialog = page.getByRole("dialog", { name: "Excluir empresa" });
+  await expect(deleteDialog).toBeVisible();
+  const confirmDelete = deleteDialog.getByRole("button", { name: "Excluir definitivamente" });
+  await expect(confirmDelete).toBeDisabled();
+  await deleteDialog.getByLabel("Nome da empresa").fill(nomeEditado);
+  await expect(confirmDelete).toBeEnabled();
+  await confirmDelete.click();
+  await expect(page.getByRole("status")).toContainText("excluída definitivamente");
+  await expect(page.getByRole("cell", { name: nomeEditado })).toHaveCount(0);
+  // Já excluída: o afterEach não precisa desativá-la.
+  createdCnpj = undefined;
 });

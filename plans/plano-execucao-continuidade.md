@@ -168,9 +168,10 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.52 Tela de operar praça | ✅ | praça em destaque, input sempre focado (Enter para chamar) e cards mais legíveis |
 | 5.53 E2E de criação de usuário pela UI | ✅ | `usuario.spec.ts` cria operador pelo modal, valida a lista e o login em `/operacao`; 5/5 specs |
 | 5.54 Export CSV do histórico | ✅ | botão "Exportar CSV" na operação; rota Next repassa o token e formata horários no fuso da operação |
+| 5.55 Excluir empresa (hard delete) | ✅ | `DELETE /api/v1/empresas/{id}` (super-admin), bloqueia plataforma e lojas ativas, modal com confirmação por nome |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
+Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e métricas por loja.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -453,6 +454,18 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Problema**: o cabeçalho do painel exibia um quadrado verde com "CP" (iniciais de Chamada Praças) antes do nome do estabelecimento — sem significado para quem está no salão.
 - **Solução** ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)): o badge foi removido; o cabeçalho mostra apenas o nome da loja (uppercase, com sombra), mantendo status "Ao vivo", relógio, tela cheia e sair.
 - **Validação**: teste temporário garantindo que o texto "CP" não existe mais no painel + screenshot em 1280×720; Playwright 4/4.
+
+### 2.32 Sessão 2026-11-30 — Excluir empresa (hard delete)
+
+#### 5.55 Excluir empresa com confirmação ✅
+- **Problema**: a plataforma só ativava/desativava empresas; limpar tenants de teste exigia SQL manual (`scripts/cleanup-e2e-tenants.sh`).
+- **Backend**: `DELETE /api/v1/empresas/{empresa_id}` ([`internal/handler/empresa.go`](../internal/handler/empresa.go)) restrito a `AuthorizePlatformAdmin`. Recusa a própria empresa da plataforma (409) e empresas com lojas ativas (409, é preciso desativá-las antes). A cascata roda em uma transação na ordem das FKs RESTRICT (ticket_pracas → tickets → usuario_pracas → usuario_papeis → sessoes → usuarios → pracas → lojas → papel_permissoes → papeis → empresas), a mesma de [`scripts/cleanup-e2e-tenants.sh`](../scripts/cleanup-e2e-tenants.sh). Auditoria `empresa.excluir`; resposta `204`.
+- **Frontend**: botão "Excluir" (variante `dangerGhost`) em cada linha de [`EmpresasAdmin`](../web/src/components/plataforma/EmpresasAdmin.tsx) abre um modal que exige digitar o nome exato da empresa; o botão de confirmação fica desabilitado até o nome bater. A empresa sai da lista e o feedback confirma a exclusão.
+- **Testes**:
+  - Unitários ([`empresa_delete_test.go`](../internal/handler/empresa_delete_test.go)): não-super-admin → 403; empresa da plataforma → 409.
+  - Integração ([`empresa_delete_integration_test.go`](../internal/handler/empresa_delete_integration_test.go)): loja ativa → 409; cascata remove empresa/loja/praça/usuário/ticket/ticket_praca; empresa da plataforma → 409. Adicionada ao [`scripts/test-auth-integration.sh`](../scripts/test-auth-integration.sh) (5ª suíte).
+  - E2E ([`plataforma.spec.ts`](../e2e/tests/plataforma.spec.ts)): cria a empresa pela UI, desativa, exclui com confirmação por nome e valida que ela sai da lista.
+- **Validação manual**: `DELETE` de empresa sem lojas → 204; `GET .../admin` depois → 404; `DELETE` da empresa da plataforma → 409.
 
 ### 2.31 Sessão 2026-11-30 — Export CSV do histórico de chamados
 
@@ -773,6 +786,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 46. ~~5.52 Tela de operar praça~~ ✅ (praça em destaque, input sempre focado, cards legíveis)
 47. ~~5.53 E2E de criação de usuário pela UI~~ ✅ (operador criado pelo modal, listado e logando em `/operacao`; 5/5 specs)
 48. ~~5.54 Export CSV do histórico~~ ✅ (botão na operação, rota autenticada e horários no fuso da operação)
+49. ~~5.55 Excluir empresa (hard delete)~~ ✅ (super-admin, bloqueia plataforma/lojas ativas, confirmação por nome e cascata transacional)
 
 ---
 
@@ -827,6 +841,7 @@ curl -sk -b /tmp/cj.txt -o /dev/null -w "%{http_code}\n" https://localhost:8443/
 10. ~~SSE multi-instância (5.7): Redis pub/sub por loja ou sticky sessions no nginx?~~ → **Redis pub/sub** (opcional via `REDIS_URL`), seq global por `INCR` e fallback in-memory para instância única.
 11. ~~Usuário com apenas `painel.visualizar`: qual destino após o login?~~ → **`/painel`**, que encaminha para o painel público da loja vinculada; sem loja, mostra mensagem orientando o admin.
 12. ~~E2E: depender do seed de dev ou provisionar o próprio tenant?~~ → **provisionar via API** (empresa + admin + loja + praça por spec) e desativar ao final; hard delete de empresa continua fora da API (limpeza do banco de dev via `scripts/cleanup-e2e-tenants.sh`).
+13. ~~Excluir empresa: hard delete ou manter só ativação/desativação?~~ → **hard delete** via `DELETE /api/v1/empresas/{id}` (super-admin), bloqueado para a empresa da plataforma e para empresas com lojas ativas; confirmação por nome na UI e cascata transacional.
 
 ### Em aberto
 (nenhuma decisão pendente)

@@ -250,8 +250,20 @@ if [ "$CANCEL_TEST_EXIT_CODE" -ne 0 ]; then
     echo "==> Testes do cancelamento falharam com código de saída: $CANCEL_TEST_EXIT_CODE" >&2
 fi
 
+# ---------------------------------------------------------------------------
+# 14. Executar testes de integração do hard delete de empresa
+# ---------------------------------------------------------------------------
+echo "==> Executando testes de integração do hard delete de empresa: TestEmpresaDeleteIntegrationSuite"
+
+DELETE_TEST_EXIT_CODE=0
+go test -race -run "TestEmpresaDeleteIntegrationSuite" -v "./internal/handler/..." || DELETE_TEST_EXIT_CODE=$?
+
+if [ "$DELETE_TEST_EXIT_CODE" -ne 0 ]; then
+    echo "==> Testes do hard delete falharam com código de saída: $DELETE_TEST_EXIT_CODE" >&2
+fi
+
 # Retorna erro se qualquer um dos testes falhou
-if [ "$TEST_EXIT_CODE" -ne 0 ] || [ "$HTTP_TEST_EXIT_CODE" -ne 0 ] || [ "$LIST_TEST_EXIT_CODE" -ne 0 ] || [ "$CANCEL_TEST_EXIT_CODE" -ne 0 ]; then
+if [ "$TEST_EXIT_CODE" -ne 0 ] || [ "$HTTP_TEST_EXIT_CODE" -ne 0 ] || [ "$LIST_TEST_EXIT_CODE" -ne 0 ] || [ "$CANCEL_TEST_EXIT_CODE" -ne 0 ] || [ "$DELETE_TEST_EXIT_CODE" -ne 0 ]; then
     exit 1
 fi
 

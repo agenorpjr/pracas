@@ -133,6 +133,7 @@ func main() {
 		r.Get("/api/v1/empresas", h.ListEmpresas)
 		r.Post("/api/v1/empresas/com-admin", h.CreateEmpresaComAdmin)
 		r.Patch("/api/v1/empresas/{empresa_id}", h.UpdateEmpresa)
+		r.Delete("/api/v1/empresas/{empresa_id}", h.DeleteEmpresa)
 		r.Get("/api/v1/empresas/{empresa_id}/admin", h.GetEmpresaAdmin)
 		r.Patch("/api/v1/empresas/{empresa_id}/admin", h.UpdateEmpresaAdmin)
 

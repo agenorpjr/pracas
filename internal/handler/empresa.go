@@ -503,6 +503,112 @@ func (h *Handler) UpdateEmpresa(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(toEmpresaResponseFromUpdate(empresa))
 }
 
+// deleteEmpresaStatements executa o hard delete de um tenant na ordem exigida
+// pelas FKs RESTRICT (empresas → lojas → praças → tickets, usuários/papéis/
+// sessões). É a mesma ordem de scripts/cleanup-e2e-tenants.sh.
+var deleteEmpresaStatements = []string{
+	`DELETE FROM ticket_pracas WHERE ticket_id IN (
+		SELECT t.id FROM tickets t JOIN lojas l ON l.id = t.loja_id WHERE l.empresa_id = $1)`,
+	`DELETE FROM tickets WHERE loja_id IN (SELECT id FROM lojas WHERE empresa_id = $1)`,
+	`DELETE FROM usuario_pracas WHERE usuario_id IN (SELECT id FROM usuarios WHERE empresa_id = $1)
+		OR praca_id IN (SELECT p.id FROM pracas p JOIN lojas l ON l.id = p.loja_id WHERE l.empresa_id = $1)`,
+	`DELETE FROM usuario_papeis WHERE usuario_id IN (SELECT id FROM usuarios WHERE empresa_id = $1)`,
+	`DELETE FROM sessoes WHERE usuario_id IN (SELECT id FROM usuarios WHERE empresa_id = $1)`,
+	`DELETE FROM usuarios WHERE empresa_id = $1`,
+	`DELETE FROM pracas WHERE loja_id IN (SELECT id FROM lojas WHERE empresa_id = $1)`,
+	`DELETE FROM lojas WHERE empresa_id = $1`,
+	`DELETE FROM papel_permissoes WHERE papel_id IN (SELECT id FROM papeis WHERE empresa_id = $1)`,
+	`DELETE FROM papeis WHERE empresa_id = $1`,
+	`DELETE FROM empresas WHERE id = $1`,
+}
+
+// DeleteEmpresa remove definitivamente um tenant (hard delete) e todos os seus
+// dados. Restrito ao super-admin de plataforma; recusa a própria empresa da
+// plataforma e empresas com lojas ativas (é preciso desativá-las antes).
+func (h *Handler) DeleteEmpresa(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.GetClaims(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := h.authSvc.AuthorizePlatformAdmin(r.Context(), claims.UsuarioID); err != nil {
+		writePlatformAuthorizationError(w, err)
+		return
+	}
+
+	empresaID, err := uuid.Parse(chi.URLParam(r, "empresa_id"))
+	if err != nil {
+		http.Error(w, "Invalid empresa_id", http.StatusBadRequest)
+		return
+	}
+
+	empresa, err := h.querier.GetEmpresa(r.Context(), empresaID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Empresa not found", http.StatusNotFound)
+			return
+		}
+		log.Error().Err(err).Msg("Failed to load empresa")
+		http.Error(w, "Failed to delete empresa", http.StatusInternalServerError)
+		return
+	}
+
+	// A empresa da plataforma abriga os super-admins (usuarios.empresa_id é NOT
+	// NULL); apagá-la deixaria o próprio super-admin sem tenant.
+	if empresa.ID == claims.EmpresaID {
+		http.Error(w, "Não é possível excluir a empresa da plataforma", http.StatusConflict)
+		return
+	}
+
+	if h.db == nil {
+		http.Error(w, "Exclusão indisponível", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx := r.Context()
+	var lojasAtivas int64
+	if err := h.db.QueryRow(ctx,
+		`SELECT COUNT(*) FROM lojas WHERE empresa_id = $1 AND ativo = true`, empresaID,
+	).Scan(&lojasAtivas); err != nil {
+		log.Error().Err(err).Msg("Failed to count active lojas")
+		http.Error(w, "Failed to delete empresa", http.StatusInternalServerError)
+		return
+	}
+	if lojasAtivas > 0 {
+		http.Error(w, "Desative as lojas da empresa antes de excluí-la", http.StatusConflict)
+		return
+	}
+
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to begin empresa delete transaction")
+		http.Error(w, "Failed to delete empresa", http.StatusInternalServerError)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	for _, stmt := range deleteEmpresaStatements {
+		if _, err := tx.Exec(ctx, stmt, empresaID); err != nil {
+			log.Error().Err(err).Msg("Failed to delete empresa cascade")
+			http.Error(w, "Failed to delete empresa", http.StatusInternalServerError)
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		log.Error().Err(err).Msg("Failed to commit empresa delete")
+		http.Error(w, "Failed to delete empresa", http.StatusInternalServerError)
+		return
+	}
+
+	empresaIDCopy := empresaID
+	h.recordAuditFromRequest(r, "empresa.excluir", "empresa", &empresaIDCopy, map[string]any{
+		"nome": empresa.Nome,
+		"cnpj": empresa.Cnpj,
+	})
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // findEmpresaAdmin localiza o usuário com papel ADMIN global da empresa.
 func (h *Handler) findEmpresaAdmin(ctx context.Context, empresaID uuid.UUID) (querier.Usuario, error) {
 	usuarios, err := h.querier.ListUsuarios(ctx, querier.ListUsuariosParams{

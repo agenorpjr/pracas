@@ -70,7 +70,8 @@ O certificado self-signed é aceito via `ignoreHTTPSErrors: true`.
   SSE, a presença no histórico e o export CSV do período (autenticado e
   bloqueado sem sessão).
 - [`tests/plataforma.spec.ts`](./tests/plataforma.spec.ts) — super-admin cria
-  uma empresa + o administrador dela pela área `/plataforma`.
+  uma empresa + o administrador dela pela área `/plataforma`, edita, desativa e
+  exclui definitivamente (confirmação por nome).
 - [`tests/operador.spec.ts`](./tests/operador.spec.ts) — operador é redirecionado
   para `/operacao` e o admin edita papel, loja e praças do usuário.
 - [`tests/painel.spec.ts`](./tests/painel.spec.ts) — usuário com apenas

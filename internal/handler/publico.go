@@ -216,10 +216,10 @@ func (h *Handler) StreamPublicoPainel(w http.ResponseWriter, r *http.Request) {
 
 	// Add client to SSE hub
 	client := h.sseHub.AddClient(lojaID)
-	h.Metrics().SSEClientConnected()
+	h.Metrics().SSEClientConnected(lojaID.String())
 	defer func() {
 		h.sseHub.RemoveClient(client)
-		h.Metrics().SSEClientDisconnected()
+		h.Metrics().SSEClientDisconnected(lojaID.String())
 	}()
 
 	// Ponto de corte do snapshot: capturado após assinar e antes das leituras.

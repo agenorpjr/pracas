@@ -23,9 +23,9 @@ type Metrics struct {
 
 	httpRequests   *prometheus.CounterVec
 	httpDuration   *prometheus.HistogramVec
-	sseClients     prometheus.Gauge
+	sseClients     *prometheus.GaugeVec
 	sseEvents      prometheus.Counter
-	ticketsCreated prometheus.Counter
+	ticketsCreated *prometheus.CounterVec
 }
 
 // New cria um registry isolado com as métricas da aplicação.
@@ -47,18 +47,20 @@ func New() *Metrics {
 			Help:    "Latência das requisições HTTP por método e rota.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"method", "route"}),
-		sseClients: prometheus.NewGauge(prometheus.GaugeOpts{
+		// loja_id é cardinalidade baixa (uma série por loja) e permite o painel
+		// "top lojas" sem rotular todas as rotas HTTP.
+		sseClients: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "chamada_pracas_sse_clients",
-			Help: "Clientes SSE conectados ao painel público.",
-		}),
+			Help: "Clientes SSE conectados ao painel público por loja.",
+		}, []string{"loja_id"}),
 		sseEvents: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "chamada_pracas_sse_events_delivered_total",
 			Help: "Total de eventos SSE entregues a clientes conectados.",
 		}),
-		ticketsCreated: prometheus.NewCounter(prometheus.CounterOpts{
+		ticketsCreated: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "chamada_pracas_tickets_created_total",
-			Help: "Total de tickets criados.",
-		}),
+			Help: "Total de tickets criados por loja.",
+		}, []string{"loja_id"}),
 	}
 
 	registry.MustRegister(m.httpRequests, m.httpDuration, m.sseClients, m.sseEvents, m.ticketsCreated)
@@ -94,20 +96,20 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// SSEClientConnected incrementa o gauge de clientes SSE.
-func (m *Metrics) SSEClientConnected() {
+// SSEClientConnected incrementa o gauge de clientes SSE da loja.
+func (m *Metrics) SSEClientConnected(lojaID string) {
 	if m == nil {
 		return
 	}
-	m.sseClients.Inc()
+	m.sseClients.WithLabelValues(lojaID).Inc()
 }
 
-// SSEClientDisconnected decrementa o gauge de clientes SSE.
-func (m *Metrics) SSEClientDisconnected() {
+// SSEClientDisconnected decrementa o gauge de clientes SSE da loja.
+func (m *Metrics) SSEClientDisconnected(lojaID string) {
 	if m == nil {
 		return
 	}
-	m.sseClients.Dec()
+	m.sseClients.WithLabelValues(lojaID).Dec()
 }
 
 // SSEEventDelivered incrementa o contador de eventos entregues via SSE.
@@ -118,10 +120,10 @@ func (m *Metrics) SSEEventDelivered() {
 	m.sseEvents.Inc()
 }
 
-// TicketCreated incrementa o contador de tickets criados.
-func (m *Metrics) TicketCreated() {
+// TicketCreated incrementa o contador de tickets criados da loja.
+func (m *Metrics) TicketCreated(lojaID string) {
 	if m == nil {
 		return
 	}
-	m.ticketsCreated.Inc()
+	m.ticketsCreated.WithLabelValues(lojaID).Inc()
 }

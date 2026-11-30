@@ -268,7 +268,7 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.Metrics().TicketCreated()
+	h.Metrics().TicketCreated(lojaID.String())
 
 	h.writeTicketResponse(w, r, ticket.ID)
 }

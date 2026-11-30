@@ -32,17 +32,21 @@ func TestMiddlewareRecordsRequestByRoutePattern(t *testing.T) {
 
 func TestSSEAndTicketGauges(t *testing.T) {
 	m := New()
-	m.SSEClientConnected()
-	m.SSEClientConnected()
-	m.SSEClientDisconnected()
+	lojaA := "11111111-1111-1111-1111-111111111111"
+	lojaB := "22222222-2222-2222-2222-222222222222"
+	m.SSEClientConnected(lojaA)
+	m.SSEClientConnected(lojaA)
+	m.SSEClientDisconnected(lojaA)
 	m.SSEEventDelivered()
-	m.TicketCreated()
+	m.TicketCreated(lojaA)
+	m.TicketCreated(lojaB)
 
 	body := scrape(t, m)
 	for _, want := range []string{
-		"chamada_pracas_sse_clients 1",
+		`chamada_pracas_sse_clients{loja_id="` + lojaA + `"} 1`,
 		"chamada_pracas_sse_events_delivered_total 1",
-		"chamada_pracas_tickets_created_total 1",
+		`chamada_pracas_tickets_created_total{loja_id="` + lojaA + `"} 1`,
+		`chamada_pracas_tickets_created_total{loja_id="` + lojaB + `"} 1`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("expected %q in exposition, got:\n%s", want, body)
@@ -52,10 +56,10 @@ func TestSSEAndTicketGauges(t *testing.T) {
 
 func TestNilMetricsIsSafe(t *testing.T) {
 	var m *Metrics
-	m.SSEClientConnected()
-	m.SSEClientDisconnected()
+	m.SSEClientConnected("loja")
+	m.SSEClientDisconnected("loja")
 	m.SSEEventDelivered()
-	m.TicketCreated()
+	m.TicketCreated("loja")
 }
 
 func scrape(t *testing.T, m *Metrics) string {

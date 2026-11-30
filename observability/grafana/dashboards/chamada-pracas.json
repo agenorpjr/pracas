@@ -61,12 +61,12 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Clientes SSE conectados",
+      "title": "Clientes SSE conectados (por loja)",
       "gridPos": { "h": 6, "w": 9, "x": 6, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "targets": [
-        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "chamada_pracas_sse_clients", "legendFormat": "clientes" }
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum by (loja_id) (chamada_pracas_sse_clients)", "legendFormat": "{{loja_id}}" }
       ]
     },
     {
@@ -83,12 +83,12 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Tickets criados/s",
+      "title": "Tickets criados/s (por loja)",
       "gridPos": { "h": 6, "w": 8, "x": 0, "y": 14 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
       "targets": [
-        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "rate(chamada_pracas_tickets_created_total[1m])", "legendFormat": "tickets/s" }
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum by (loja_id) (rate(chamada_pracas_tickets_created_total[1m]))", "legendFormat": "{{loja_id}}" }
       ]
     },
     {
@@ -111,6 +111,28 @@
       "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
       "targets": [
         { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "process_resident_memory_bytes", "legendFormat": "RSS" }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Top 5 lojas por tickets/min",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "topk(5, sum by (loja_id) (rate(chamada_pracas_tickets_created_total[5m])) * 60)", "legendFormat": "{{loja_id}}" }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Top 5 lojas por clientes SSE",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "topk(5, sum by (loja_id) (chamada_pracas_sse_clients))", "legendFormat": "{{loja_id}}" }
       ]
     }
   ]

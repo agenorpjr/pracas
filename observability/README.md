@@ -32,11 +32,16 @@ docker compose -f docker-compose.dev.yml -f observability/docker-compose.observa
 |---|---|---|
 | `chamada_pracas_http_requests_total` | counter | `method`, `route`, `status` |
 | `chamada_pracas_http_request_duration_seconds` | histogram | `method`, `route` |
-| `chamada_pracas_sse_clients` | gauge | — |
+| `chamada_pracas_sse_clients` | gauge | `loja_id` |
 | `chamada_pracas_sse_events_delivered_total` | counter | — |
-| `chamada_pracas_tickets_created_total` | counter | — |
+| `chamada_pracas_tickets_created_total` | counter | `loja_id` |
 
 Além dos coletores padrão de Go/processo (`go_goroutines`, `process_resident_memory_bytes`, etc.).
+
+`loja_id` é cardinalidade baixa (uma série por loja) e só existe nas métricas de
+negócio — as rotas HTTP continuam agregadas por padrão de rota. O dashboard tem
+os painéis "Clientes SSE conectados (por loja)", "Tickets criados/s (por loja)"
+e "Top 5 lojas por tickets/min" / "Top 5 lojas por clientes SSE".
 
 ## Alertmanager
 

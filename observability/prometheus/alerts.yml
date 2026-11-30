@@ -36,7 +36,9 @@ groups:
           description: "p95 = {{ $value | humanizeDuration }} nos últimos 5 min."
 
       - alert: ChamadaPracasSSEClientsDrop
-        expr: delta(chamada_pracas_sse_clients[5m]) < -5
+        # A métrica é por loja (label loja_id): agrega antes do delta para
+        # manter o alerta global e evitar uma série por loja.
+        expr: delta(sum(chamada_pracas_sse_clients)[5m:]) < -5
         for: 2m
         labels:
           severity: warning

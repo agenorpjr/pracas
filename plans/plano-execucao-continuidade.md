@@ -169,6 +169,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.53 E2E de criação de usuário pela UI | ✅ | `usuario.spec.ts` cria operador pelo modal, valida a lista e o login em `/operacao`; 5/5 specs |
 | 5.54 Export CSV do histórico | ✅ | botão "Exportar CSV" na operação; rota Next repassa o token e formata horários no fuso da operação |
 | 5.55 Excluir empresa (hard delete) | ✅ | `DELETE /api/v1/empresas/{id}` (super-admin), bloqueia plataforma e lojas ativas, modal com confirmação por nome |
+| 5.56 Métricas por loja | ✅ | `loja_id` em `tickets_created_total` e `sse_clients`; painéis "por loja" e "top 5 lojas" no Grafana |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e métricas por loja.
@@ -454,6 +455,16 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Problema**: o cabeçalho do painel exibia um quadrado verde com "CP" (iniciais de Chamada Praças) antes do nome do estabelecimento — sem significado para quem está no salão.
 - **Solução** ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)): o badge foi removido; o cabeçalho mostra apenas o nome da loja (uppercase, com sombra), mantendo status "Ao vivo", relógio, tela cheia e sair.
 - **Validação**: teste temporário garantindo que o texto "CP" não existe mais no painel + screenshot em 1280×720; Playwright 4/4.
+
+### 2.33 Sessão 2026-11-30 — Métricas por loja
+
+#### 5.56 Métricas por loja ✅
+- **Problema**: `chamada_pracas_tickets_created_total` e `chamada_pracas_sse_clients` eram globais; não dava para ver qual loja puxa o volume nem quais painéis estão conectados.
+- **Solução** ([`internal/metrics/metrics.go`](../internal/metrics/metrics.go)): as duas métricas viraram `CounterVec`/`GaugeVec` com label `loja_id` (cardinalidade baixa, uma série por loja). `TicketCreated(lojaID)`, `SSEClientConnected(lojaID)` e `SSEClientDisconnected(lojaID)` recebem o ID; as rotas HTTP continuam agregadas por padrão de rota (sem `loja_id`).
+- **Chamadas**: [`ticket.go`](../internal/handler/ticket.go) (após o commit do ticket) e [`publico.go`](../internal/handler/publico.go) (conexão/desconexão do SSE).
+- **Alertas** ([`alerts.yml`](../observability/prometheus/alerts.yml)): `ChamadaPracasSSEClientsDrop` passou a usar `delta(sum(chamada_pracas_sse_clients)[5m:])` para manter o alerta global (sem uma série por loja).
+- **Grafana** ([`chamada-pracas.json`](../observability/grafana/dashboards/chamada-pracas.json)): painéis de SSE e tickets agora quebram por loja (`sum by (loja_id)`) e foram adicionados "Top 5 lojas por tickets/min" e "Top 5 lojas por clientes SSE".
+- **Testes**: [`metrics_test.go`](../internal/metrics/metrics_test.go) valida as séries por `loja_id`; `promtool check rules` → 4 regras válidas; validado no stack de dev (`/metrics` expõe `{loja_id="..."}` para as duas métricas).
 
 ### 2.32 Sessão 2026-11-30 — Excluir empresa (hard delete)
 
@@ -787,6 +798,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 47. ~~5.53 E2E de criação de usuário pela UI~~ ✅ (operador criado pelo modal, listado e logando em `/operacao`; 5/5 specs)
 48. ~~5.54 Export CSV do histórico~~ ✅ (botão na operação, rota autenticada e horários no fuso da operação)
 49. ~~5.55 Excluir empresa (hard delete)~~ ✅ (super-admin, bloqueia plataforma/lojas ativas, confirmação por nome e cascata transacional)
+50. ~~5.56 Métricas por loja~~ ✅ (`loja_id` em tickets/SSE, alerta agregado e painéis "top lojas" no Grafana)
 
 ---
 

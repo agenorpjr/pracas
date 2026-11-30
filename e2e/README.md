@@ -67,7 +67,8 @@ O certificado self-signed é aceito via `ignoreHTTPSErrors: true`.
   limpeza do tenant de teste via API.
 - [`tests/flow.spec.ts`](./tests/flow.spec.ts) — cria uma comanda ABERTA via API
   e valida o fluxo completo na UI, incluindo a entrega do evento no painel via
-  SSE e a presença no histórico.
+  SSE, a presença no histórico e o export CSV do período (autenticado e
+  bloqueado sem sessão).
 - [`tests/plataforma.spec.ts`](./tests/plataforma.spec.ts) — super-admin cria
   uma empresa + o administrador dela pela área `/plataforma`.
 - [`tests/operador.spec.ts`](./tests/operador.spec.ts) — operador é redirecionado

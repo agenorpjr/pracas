@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { cleanupTenant, createTicket, provisionTenant } from "./support/tenant";
+import { test, expect, request as playwrightRequest } from "@playwright/test";
+import { BASE_URL, cleanupTenant, createTicket, provisionTenant } from "./support/tenant";
 
 test("fluxo completo: login → dashboard → operação → painel SSE → histórico", async ({ page, context }) => {
   // Provisiona empresa + admin + loja + praça via API: a suíte não depende do
@@ -46,6 +46,32 @@ test("fluxo completo: login → dashboard → operação → painel SSE → hist
     // 6. O histórico da praça inclui o chamado.
     await page.getByRole("button", { name: /Ver histórico/ }).click();
     await expect(page.locator(".max-h-96").getByText(ticket.numero_senha).first()).toBeVisible({ timeout: 20_000 });
+
+    // 7. Export CSV do período filtrado: cabeçalho, fuso da operação e escopo.
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const exportPath = `/operacao/lojas/${tenant.loja.id}/pracas/${tenant.praca.id}/historico/export?start_date=${today}&end_date=${today}`;
+    const exportRes = await page.request.get(exportPath);
+    expect(exportRes.ok()).toBeTruthy();
+    expect(exportRes.headers()["content-type"]).toContain("text/csv");
+    const csv = await exportRes.text();
+    const [header, ...rows] = csv.trim().split(/\r?\n/);
+    expect(header).toBe("Senha,Status,Data,Chamado,Rechamado,Retirado");
+    expect(rows.some((row) => row.startsWith(`${ticket.numero_senha},`))).toBeTruthy();
+
+    // Sem sessão, a rota protegida não entrega o CSV.
+    const anon = await playwrightRequest.newContext({ baseURL: BASE_URL, ignoreHTTPSErrors: true });
+    try {
+      const anonRes = await anon.get(exportPath, { maxRedirects: 0 });
+      expect(anonRes.status()).toBeGreaterThanOrEqual(300);
+      expect(anonRes.headers()["content-type"] ?? "").not.toContain("text/csv");
+    } finally {
+      await anon.dispose();
+    }
 
     await panel.close();
   } finally {

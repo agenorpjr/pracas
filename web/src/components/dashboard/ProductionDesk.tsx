@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2, RefreshCw, Calendar, Filter, X, CheckCircle, Bell, ListOrdered } from "lucide-react";
+import { AlertCircle, Loader2, RefreshCw, Calendar, Filter, X, CheckCircle, Bell, ListOrdered, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -97,6 +97,9 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
   // UTC: entre 21:00 e 00:00 local o ISO do navegador já aponta para amanhã.
   const [startDate, setStartDate] = useState(() => todayInOperationTimezone());
   const [endDate, setEndDate] = useState(() => todayInOperationTimezone());
+  // Exporta o período filtrado; a rota do Next repassa o token ao backend, que
+  // aplica o mesmo escopo de autorização do histórico.
+  const exportUrl = `/operacao/lojas/${lojaId}/pracas/${pracaId}/historico/export?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`;
 
   const callTicket = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -444,6 +447,12 @@ export function ProductionDesk({ lojaId, pracaId, pracaNome, initialSnapshot }: 
                 >
                   <Filter className="h-4 w-4" />
                   {historyLoading ? "Carregando..." : "Filtrar"}
+                </Button>
+                <Button asChild variant="outline" className="h-10 gap-2">
+                  <a href={exportUrl} download>
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    Exportar CSV
+                  </a>
                 </Button>
               </div>
 

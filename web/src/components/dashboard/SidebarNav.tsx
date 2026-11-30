@@ -80,10 +80,10 @@ export function SidebarNav({ me }: SidebarNavProps) {
                 </Link>
               ))}
             </nav>
-            <div className="p-3 border-t border-[var(--color-border)]">
+            <div className="mt-auto p-3 border-t border-[var(--color-border)]">
               <form action={logout}>
-                <Button type="submit" variant="outline" className="w-full justify-start gap-3">
-                  <LogOut className="h-4 w-4" />
+                <Button type="submit" variant="dangerGhost" className="w-full justify-start gap-3">
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
                   Sair
                 </Button>
               </form>
@@ -92,13 +92,14 @@ export function SidebarNav({ me }: SidebarNavProps) {
         </div>
       )}
 
-      {/* Desktop sidebar */}
-      <aside className="hidden lg:flex lg:flex-col w-56 shrink-0 bg-[var(--color-surface)] border-r border-[var(--color-border)] min-h-screen sticky top-0">
+      {/* Desktop sidebar: altura da viewport + sticky, para o "Sair" ficar
+          sempre visível no rodapé mesmo quando o conteúdo principal rola. */}
+      <aside className="hidden lg:flex lg:flex-col w-56 shrink-0 bg-[var(--color-surface)] border-r border-[var(--color-border)] h-screen sticky top-0">
         <div className="p-5 border-b border-[var(--color-border)]">
           <p className="text-heading font-semibold text-lg text-[var(--color-text-primary)]">Chamada Praças</p>
           <p className="text-ui text-xs text-[var(--color-text-secondary)] mt-0.5 truncate">{me.nome || me.email}</p>
         </div>
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
           {filtered.map((item) => (
             <Link
               key={item.href}
@@ -115,10 +116,10 @@ export function SidebarNav({ me }: SidebarNavProps) {
             </Link>
           ))}
         </nav>
-        <div className="p-3 border-t border-[var(--color-border)]">
+        <div className="mt-auto p-3 border-t border-[var(--color-border)]">
           <form action={logout}>
-            <Button type="submit" variant="outline" className="w-full justify-start gap-3">
-              <LogOut className="h-4 w-4" />
+            <Button type="submit" variant="dangerGhost" className="w-full justify-start gap-3">
+              <LogOut className="h-4 w-4" aria-hidden="true" />
               Sair
             </Button>
           </form>

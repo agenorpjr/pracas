@@ -16,6 +16,9 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
         // Variante IntelliGate: usa tokens CSS via classes utilitárias, sem bg-primary do Tailwind
         brand: "bg-[var(--color-btn-primary)] text-[var(--color-btn-primary-text)] hover:bg-[var(--color-btn-primary-hover)] active:bg-[var(--color-btn-primary-active)] focus-visible:ring-[var(--color-focus-ring)]",
+        // Ação discreta de saída (sidebar): contorno neutro em repouso,
+        // vermelha no hover.
+        dangerGhost: "border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-error)] hover:bg-[var(--color-error-bg)] hover:text-[var(--color-error)] focus-visible:ring-[var(--color-error)]",
       },
       size: {
         default: "h-10 px-4 py-2",

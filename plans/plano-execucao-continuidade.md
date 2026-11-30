@@ -161,6 +161,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.45 Alertmanager | ✅ | entrega dos alertas com agrupamento/deduplicação/inibição; webhook plugável + e-mail opt-in por env |
 | 5.46 TTL do seq SSE no Redis | ✅ | `INCR` + `PEXPIRE` atômicos (`SSE_SEQ_TTL`, default 24h); painel ressincroniza se o seq reiniciar |
 | 5.47 Filtro de empresas inativas | ✅ | `/plataforma` oculta inativas por padrão; toggle "Mostrar inativas (N)" revela |
+| 5.48 Sidebar com "Sair" fixo | ✅ | sidebar em `h-screen` + `sticky`, nav com scroll próprio e rodapé sempre visível |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
@@ -412,6 +413,15 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Estados vazios**: "Nenhuma empresa cadastrada ainda" (lista vazia) e "Nenhuma empresa ativa" (só inativas, com dica do toggle).
 - **Feedback**: ao desativar, a mensagem de sucesso orienta a usar o toggle para ver a empresa.
 - **Teste**: [`plataforma.spec.ts`](../e2e/tests/plataforma.spec.ts) desativa a empresa criada, confirma que ela sai da lista e que o toggle a revela de novo.
+
+### 2.25 Sessão 2026-11-30 — Sidebar com "Sair" fixo
+
+#### 5.48 Botão "Sair" fixo no rodapé do sidebar ✅
+- **Problema**: o `aside` usava `min-h-screen` dentro de um flex row, então ele esticava até a altura do conteúdo; o rodapé com "Sair" só aparecia rolando a página até o fim. O botão também era um `outline` genérico.
+- **Solução** ([`SidebarNav.tsx`](../web/src/components/dashboard/SidebarNav.tsx)): `h-screen` + `sticky top-0` (altura da viewport), `nav` com `overflow-y-auto` (menus longos rolam dentro do sidebar) e rodapé com `mt-auto` — o "Sair" fica sempre visível.
+- **Design**: nova variante `dangerGhost` em [`button.tsx`](../web/src/components/ui/button.tsx) — contorno neutro em repouso, vermelho no hover; aplicada no desktop e no drawer mobile.
+- **Dev**: `devIndicators.position = "bottom-right"` em [`next.config.ts`](../web/next.config.ts) — o badge do Next ficava sobre o rodapé do sidebar.
+- **Validação**: teste temporário com `toBeInViewport()` antes e depois de rolar a página (removido depois) + screenshot em 1280×720; Playwright 4/4.
 
 ---
 
@@ -696,6 +706,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 39. ~~5.45 Alertmanager~~ ✅ (webhook plugável + e-mail opt-in por env, com inibição de sintomas)
 40. ~~5.46 TTL das chaves `chamada_pracas:sse:seq:*` no Redis~~ ✅ (`INCR` + `PEXPIRE` atômicos, `SSE_SEQ_TTL` default 24h)
 41. ~~5.47 Filtro de empresas inativas~~ ✅ (ocultas por padrão, toggle "Mostrar inativas")
+42. ~~5.48 Sidebar com "Sair" fixo~~ ✅ (`h-screen` + `sticky`, nav com scroll e rodapé sempre visível)
 
 ---
 

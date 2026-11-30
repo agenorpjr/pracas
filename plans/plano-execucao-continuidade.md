@@ -162,6 +162,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.46 TTL do seq SSE no Redis | ✅ | `INCR` + `PEXPIRE` atômicos (`SSE_SEQ_TTL`, default 24h); painel ressincroniza se o seq reiniciar |
 | 5.47 Filtro de empresas inativas | ✅ | `/plataforma` oculta inativas por padrão; toggle "Mostrar inativas (N)" revela |
 | 5.48 Sidebar com "Sair" fixo | ✅ | sidebar em `h-screen` + `sticky`, nav com scroll próprio e rodapé sempre visível |
+| 5.49 Criar usuário em modal | ✅ | um único "Novo usuário" com seletor de papel (Operador/Painel); formulários inline removidos |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
@@ -422,6 +423,15 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Design**: nova variante `dangerGhost` em [`button.tsx`](../web/src/components/ui/button.tsx) — contorno neutro em repouso, vermelho no hover; aplicada no desktop e no drawer mobile.
 - **Dev**: `devIndicators.position = "bottom-right"` em [`next.config.ts`](../web/next.config.ts) — o badge do Next ficava sobre o rodapé do sidebar.
 - **Validação**: teste temporário com `toBeInViewport()` antes e depois de rolar a página (removido depois) + screenshot em 1280×720; Playwright 4/4.
+
+### 2.26 Sessão 2026-11-30 — Criação de usuário em modal
+
+#### 5.49 Criar usuário em modal ✅
+- **Problema**: a página `/dashboard/usuarios` tinha dois formulários fixos ("Cadastrar operador" e "Acesso somente para visualizar o painel"), ocupando a tela inteira antes da lista.
+- **Solução**: [`NovoUsuarioModal.tsx`](../web/src/components/dashboard/NovoUsuarioModal.tsx) concentra a criação — seletor de papel (Operador/Painel, com `aria-pressed`), nome/e-mail/senha/loja e, só para operador, as praças autorizadas. O botão "Novo usuário" fica no cabeçalho do card da lista.
+- **Detalhes**: o modal é montado apenas quando aberto (estado limpo a cada abertura); o loading das praças é derivado do resultado por loja (sem `setState` síncrono em effect, respeitando `react-hooks/set-state-in-effect`); o submit chama `createOperadorAction` ou `createPainelViewerAction` conforme o papel.
+- **Limpeza**: `OperadoresAdmin.tsx` e `PainelViewerAdmin.tsx` foram substituídos por [`UsuariosAdmin.tsx`](../web/src/components/dashboard/UsuariosAdmin.tsx) (lista + edição + modal).
+- **Teste**: [`operador.spec.ts`](../e2e/tests/operador.spec.ts) valida que não há mais formulário fixo, que o modal abre com "Operador" selecionado e que fecha pelo "Cancelar".
 
 ---
 
@@ -707,6 +717,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 40. ~~5.46 TTL das chaves `chamada_pracas:sse:seq:*` no Redis~~ ✅ (`INCR` + `PEXPIRE` atômicos, `SSE_SEQ_TTL` default 24h)
 41. ~~5.47 Filtro de empresas inativas~~ ✅ (ocultas por padrão, toggle "Mostrar inativas")
 42. ~~5.48 Sidebar com "Sair" fixo~~ ✅ (`h-screen` + `sticky`, nav com scroll e rodapé sempre visível)
+43. ~~5.49 Criar usuário em modal~~ ✅ (seletor de papel, praças só para operador)
 
 ---
 

@@ -2,92 +2,25 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Users } from "lucide-react";
+import { Loader2, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorAlert, SuccessAlert } from "@/components/ui/feedback";
-import { createOperadorAction, listPracasGerenciaveisAction, setUsuarioAtivoAction, updateUsuarioAction } from "@/lib/api/usuarios-actions";
+import { NovoUsuarioModal } from "@/components/dashboard/NovoUsuarioModal";
+import { listPracasGerenciaveisAction, setUsuarioAtivoAction, updateUsuarioAction } from "@/lib/api/usuarios-actions";
 import type { ApiReadError, LojaResponse, PracaResponse, UsuarioResponse } from "@/lib/api/types";
 
 const fieldClass = "h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-text-primary)]";
 
-export function OperadoresAdmin({ lojas, usuarios, usuarioAtualId }: { lojas: LojaResponse[]; usuarios: UsuarioResponse[]; usuarioAtualId: string }) {
+export function UsuariosAdmin({ lojas, usuarios, usuarioAtualId }: { lojas: LojaResponse[]; usuarios: UsuarioResponse[]; usuarioAtualId: string }) {
   const router = useRouter();
-  const [lojaId, setLojaId] = useState(lojas[0]?.id ?? "");
-  const [pracaIds, setPracaIds] = useState<string[]>([]);
-  const [pracaReload, setPracaReload] = useState(0);
-  const [plazaLoad, setPlazaLoad] = useState<{ lojaId: string; status: "loading" | "success" | "error"; data?: PracaResponse[]; error?: ApiReadError }>();
-  const [nome, setNome] = useState("");
-  const [email, setEmail] = useState("");
-  const [senha, setSenha] = useState("");
-  const [error, setError] = useState<ApiReadError>();
-  const [notice, setNotice] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [novoOpen, setNovoOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UsuarioResponse>();
   const [userActionId, setUserActionId] = useState<string>();
   const [userActionError, setUserActionError] = useState<ApiReadError>();
   const [userActionNotice, setUserActionNotice] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    if (!lojaId) return () => { active = false; };
-    void listPracasGerenciaveisAction(lojaId).then((result) => {
-      if (!active) return;
-      setPracaIds([]);
-      if (result.ok) setPlazaLoad({ lojaId, status: "success", data: result.data });
-      else setPlazaLoad({ lojaId, status: "error", error: result });
-    }).catch(() => {
-      if (active) setPlazaLoad({ lojaId, status: "error", error: { ok: false, error: "unavailable", message: "Não foi possível carregar as praças." } });
-    });
-    return () => { active = false; };
-  }, [lojaId, pracaReload]);
-
-  const pracas = plazaLoad?.lojaId === lojaId && plazaLoad.status === "success" ? plazaLoad.data ?? [] : [];
-  const plazaError = plazaLoad?.lojaId === lojaId && plazaLoad.status === "error" ? plazaLoad.error : undefined;
-  const loadingPracas = Boolean(lojaId) && (plazaLoad?.lojaId !== lojaId || plazaLoad.status === "loading");
-
-  function selectLoja(nextLojaId: string) {
-    setLojaId(nextLojaId);
-    setPracaIds([]);
-    setPlazaLoad({ lojaId: nextLojaId, status: "loading" });
-  }
-
-  function retryPracas() {
-    setPlazaLoad({ lojaId, status: "loading" });
-    setPracaReload((current) => current + 1);
-  }
-
-  function togglePraca(id: string) {
-    setPracaIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting) return;
-    setSubmitting(true);
-    setError(undefined);
-    setNotice("");
-    try {
-      const result = await createOperadorAction({ lojaId, pracaIds, nome, email, senha });
-      if (!result.ok) {
-        setError(result);
-        if (result.error === "unauthorized") router.replace("/");
-        return;
-      }
-      setNome("");
-      setEmail("");
-      setSenha("");
-      setPracaIds([]);
-      setNotice(`Operador ${result.data.usuario.nome} criado com acesso às praças selecionadas.`);
-      router.refresh();
-    } catch {
-      setError({ ok: false, error: "unavailable", message: "Não foi possível cadastrar o operador." });
-    } finally {
-      setSubmitting(false);
-    }
-  }
 
   async function changeUserStatus(usuarioId: string, ativo: boolean) {
     if (userActionId || (!ativo && !window.confirm("Desativar este usuário? A conta será preservada e poderá ser reativada depois."))) return;
@@ -119,57 +52,13 @@ export function OperadoresAdmin({ lojas, usuarios, usuarioAtualId }: { lojas: Lo
     <div className="space-y-6">
       <Card className="border-[var(--color-border)] bg-[var(--color-surface)]">
         <CardHeader className="pb-4">
-          <CardTitle className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">Cadastrar operador</CardTitle>
-          <p className="text-ui text-sm text-[var(--color-text-secondary)]">
-            O acesso será limitado à loja e às praças escolhidas, com a permissão de operação.
-          </p>
-        </CardHeader>
-        <CardContent className="pt-0">
-          {lojas.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">Você não tem lojas no seu escopo de gestão de usuários.</p>
-          ) : (
-            <form onSubmit={submit} className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nome<input required maxLength={255} value={nome} onChange={(event) => setNome(event.target.value)} className={fieldClass} /></label>
-                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Email<input required type="email" maxLength={255} value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} /></label>
-                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Senha inicial<input required type="password" minLength={12} maxLength={72} autoComplete="new-password" value={senha} onChange={(event) => setSenha(event.target.value)} className={fieldClass} /></label>
-                <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Loja<select value={lojaId} onChange={(event) => selectLoja(event.target.value)} className={fieldClass}>{lojas.map((loja) => <option key={loja.id} value={loja.id}>{loja.nome} ({loja.codigo})</option>)}</select></label>
-              </div>
-              <fieldset>
-                <legend className="text-sm font-medium text-[var(--color-text-primary)]">Praças autorizadas</legend>
-                {loadingPracas ? (
-                  <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Carregando praças…</p>
-                ) : plazaError ? (
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <p role="alert" className="text-sm text-[var(--color-error-text)]">{plazaError.message}</p>
-                    <Button type="button" size="sm" variant="outline" onClick={retryPracas}>Tentar novamente</Button>
-                  </div>
-                ) : pracas.length === 0 ? (
-                  <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Cadastre uma praça ativa nesta loja antes de criar o operador.</p>
-                ) : (
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {pracas.map((praca) => (
-                      <label key={praca.id} className="flex items-center gap-2 rounded-md border border-[var(--color-border)] p-3 text-sm text-[var(--color-text-primary)]">
-                        <input type="checkbox" checked={pracaIds.includes(praca.id)} onChange={() => togglePraca(praca.id)} />
-                        {praca.nome}
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </fieldset>
-              <Button type="submit" variant="brand" disabled={submitting || loadingPracas || pracas.length === 0 || pracaIds.length === 0}>
-                {submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />Criando…</> : "Criar operador"}
-              </Button>
-            </form>
-          )}
-          {error && <ErrorAlert className="mt-3">{error.message}</ErrorAlert>}
-          {notice && <SuccessAlert className="mt-3">{notice}</SuccessAlert>}
-        </CardContent>
-      </Card>
-
-      <Card className="border-[var(--color-border)] bg-[var(--color-surface)]">
-        <CardHeader className="pb-4">
-          <CardTitle className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">Usuários da empresa</CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-heading text-lg font-semibold text-[var(--color-text-primary)]">Usuários da empresa</CardTitle>
+            <Button type="button" variant="brand" size="sm" className="h-8 gap-1" onClick={() => setNovoOpen(true)}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Novo usuário
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="pt-0">
           {userActionError && <ErrorAlert className="mb-3">{userActionError.message}</ErrorAlert>}
@@ -239,6 +128,18 @@ export function OperadoresAdmin({ lojas, usuarios, usuarioAtualId }: { lojas: Lo
           )}
         </CardContent>
       </Card>
+
+      {novoOpen && (
+        <NovoUsuarioModal
+          onClose={() => setNovoOpen(false)}
+          lojas={lojas}
+          onCreated={(message) => {
+            setNovoOpen(false);
+            setUserActionError(undefined);
+            setUserActionNotice(message);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -66,6 +66,15 @@ test("operador: redirect para /operacao e edição completa pelo admin", async (
     await form.locator("select").first().selectOption("PAINEL");
     await form.getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText(/atualizado/)).toBeVisible();
+
+    // 4. A criação de usuário é em modal (não há mais formulário fixo na página).
+    await expect(page.getByRole("heading", { name: "Cadastrar operador" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Novo usuário" }).click();
+    const novoDialog = page.getByRole("dialog", { name: "Novo usuário" });
+    await expect(novoDialog).toBeVisible();
+    await expect(novoDialog.getByRole("button", { name: /Operador/ })).toHaveAttribute("aria-pressed", "true");
+    await novoDialog.getByRole("button", { name: "Cancelar" }).click();
+    await expect(novoDialog).toHaveCount(0);
   } finally {
     await cleanupTenant(tenant);
   }

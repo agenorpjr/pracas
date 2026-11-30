@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { Monitor, UserCheck, Users, Wrench } from "lucide-react";
-import { OperadoresAdmin } from "@/components/dashboard/OperadoresAdmin";
-import { PainelViewerAdmin } from "@/components/dashboard/PainelViewerAdmin";
+import { UsuariosAdmin } from "@/components/dashboard/UsuariosAdmin";
 import { AppLayout } from "@/components/layouts/AppLayout";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
@@ -42,8 +41,7 @@ export default async function UsuariosPage() {
 
       {error && <ErrorAlert>{error.message}</ErrorAlert>}
 
-      <OperadoresAdmin lojas={storesResult.ok ? storesResult.data : []} usuarios={usuarios} usuarioAtualId={me.data.id} />
-      <PainelViewerAdmin lojas={storesResult.ok ? storesResult.data : []} />
+      <UsuariosAdmin lojas={storesResult.ok ? storesResult.data : []} usuarios={usuarios} usuarioAtualId={me.data.id} />
     </div>
   </AppLayout>;
 }

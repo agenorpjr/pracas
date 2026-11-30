@@ -1,10 +1,17 @@
-# Overlay de observabilidade (5.17 evolução): Prometheus + Grafana.
+# Overlay de observabilidade (5.17 evolução): Prometheus + Alertmanager + Grafana.
 #
 # Uso (a partir da raiz do projeto):
 #   docker compose -f docker-compose.dev.yml -f observability/docker-compose.observability.yml up -d
 #
-# Prometheus: http://localhost:9090
-# Grafana:    http://localhost:3001 (admin/admin)
+# Prometheus:   http://localhost:9090
+# Alertmanager: http://localhost:9093
+# Grafana:      http://localhost:3001 (admin/admin)
+# Webhook sink: http://localhost:8082 (só dev: mostra o POST de cada notificação)
+#
+# Canais de notificação (5.45): os defaults abaixo apontam para o webhook-sink
+# do próprio overlay. Em produção, exporte ALERTMANAGER_WEBHOOK_URL /
+# ALERTMANAGER_WEBHOOK_CRITICAL_URL (Slack, Teams, n8n, PagerDuty...) e, para
+# e-mail, as variáveis ALERTMANAGER_SMTP_* + ALERTMANAGER_EMAIL_TO.
 services:
   prometheus:
     image: prom/prometheus:v2.55.1
@@ -17,6 +24,42 @@ services:
       - --storage.tsdb.retention.time=7d
     ports:
       - "9090:9090"
+    depends_on:
+      - alertmanager
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    volumes:
+      - ./observability/alertmanager/alertmanager.yml.tmpl:/etc/alertmanager/alertmanager.yml.tmpl:ro
+      - ./observability/alertmanager/entrypoint.sh:/entrypoint.sh:ro
+      - alertmanager_data:/alertmanager
+    environment:
+      # Defaults de dev: o sink local recebe as notificações e as exibe no log.
+      - ALERTMANAGER_WEBHOOK_URL=${ALERTMANAGER_WEBHOOK_URL:-http://webhook-sink:8080/alerts}
+      - ALERTMANAGER_WEBHOOK_CRITICAL_URL=${ALERTMANAGER_WEBHOOK_CRITICAL_URL:-http://webhook-sink:8080/alerts-critical}
+      # E-mail é opt-in (label notify="email" na regra). Sem SMTP real, o envio
+      # falha e aparece no log do Alertmanager — os webhooks continuam normais.
+      - ALERTMANAGER_EMAIL_TO=${ALERTMANAGER_EMAIL_TO:-ops@example.com}
+      - ALERTMANAGER_SMTP_SMARTHOST=${ALERTMANAGER_SMTP_SMARTHOST:-localhost:25}
+      - ALERTMANAGER_SMTP_FROM=${ALERTMANAGER_SMTP_FROM:-alertmanager@example.com}
+      - ALERTMANAGER_SMTP_USERNAME=${ALERTMANAGER_SMTP_USERNAME:-}
+      - ALERTMANAGER_SMTP_PASSWORD=${ALERTMANAGER_SMTP_PASSWORD:-}
+    # O Alertmanager não expande ambiente nativamente: o entrypoint renderiza
+    # o template (${VAR}) e inicia o binário.
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    ports:
+      - "9093:9093"
+    restart: unless-stopped
+
+  # Sink de desenvolvimento: registra no log o corpo de cada notificação
+  # recebida. Não use em produção — aponte os webhooks para o canal real.
+  webhook-sink:
+    image: mendhak/http-https-echo:31
+    environment:
+      - HTTP_PORT=8080
+    ports:
+      - "8082:8080"
     restart: unless-stopped
 
   grafana:
@@ -37,4 +80,5 @@ services:
 
 volumes:
   prometheus_data:
+  alertmanager_data:
   grafana_data:

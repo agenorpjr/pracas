@@ -158,9 +158,10 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.42 E2E independente do seed | ✅ | cada spec provisiona empresa+admin+loja+praça via API e desativa ao final; 4/4 verde com banco sem dados de demo |
 | 5.43 Suítes de integração restauradas | ✅ | `auth`/`handler` voltaram a passar: papéis fixos vêm do trigger (000016) e `sequencia` é preenchida (000012) |
 | 5.44 CI (GitHub Actions) | ✅ | `.github/workflows/ci.yml`: backend, integração (Postgres descartável), web e stack (E2E + k6 smoke) |
+| 5.45 Alertmanager | ✅ | entrega dos alertas com agrupamento/deduplicação/inibição; webhook plugável + e-mail opt-in por env |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, Alertmanager para as regras de `observability/` e TTL das chaves `chamada_pracas:sse:seq:*` no Redis.
+Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico e TTL das chaves `chamada_pracas:sse:seq:*` no Redis.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -377,6 +378,20 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
   - `TestTicketCancelIntegrationSuite` e `TestTicketListIntegrationSuite` usavam `UsuarioID` fictício nos claims; a autorização é resolvida no banco, então tudo retornava 403.
 - **Correção**: papéis fixos passam a ser lidos do banco (não criados), `sequencia` é preenchida nos fixtures e cada suíte cria um usuário real com o papel `ADMIN` global (removido na limpeza, pois `usuarios.empresa_id` é FK `RESTRICT`).
 - **Validação**: `./scripts/test-auth-integration.sh` → as 4 suítes **PASS** (auth, HTTP, listagem e cancelamento).
+
+### 2.22 Sessão 2026-11-30 — Alertmanager
+
+#### 5.45 Alertmanager ✅
+- **Problema**: o Prometheus avaliava as 4 regras de [`alerts.yml`](../observability/prometheus/alerts.yml), mas os alertas só apareciam na UI de `:9090` — ninguém era notificado.
+- **Solução**: serviço `alertmanager` no overlay ([`docker-compose.observability.yml`](../observability/docker-compose.observability.yml)) + bloco `alerting` em [`prometheus.yml`](../observability/prometheus/prometheus.yml) apontando para `alertmanager:9093`.
+- **Config** ([`alertmanager/alertmanager.yml.tmpl`](../observability/alertmanager/alertmanager.yml.tmpl)): rota default `webhook`, rota `severity="critical"` → `webhook-critical` (repeat 1h), rota `notify="email"` → `email` (opt-in por label), `group_wait 30s`/`group_interval 5m`/`repeat_interval 4h` e inibição de sintomas quando `ChamadaPracasAPIDown` está disparado.
+- **Env**: o Alertmanager não expande ambiente nativamente; [`alertmanager/entrypoint.sh`](../observability/alertmanager/entrypoint.sh) renderiza `${VAR}` (lista explícita, com escape para `sed`) e inicia o binário. Defaults de dev no compose apontam para o `webhook-sink` (`mendhak/http-https-echo`, `:8082`), que registra o payload de cada notificação.
+- **Validação no stack de dev**:
+  - `amtool check-config` → rota, 1 regra de inibição e 3 receivers válidos.
+  - `GET /api/v1/alertmanagers` do Prometheus → `alertmanager:9093` ativo.
+  - `amtool alert add TesteAlerta severity=warning` → `POST /alerts` no sink após 30s (group_wait).
+  - `amtool alert add ChamadaPracasAPIDown severity=critical` → `POST /alerts-critical`; o alerta `ChamadaPracasHighErrorRate` ficou `inhibitedBy` o APIDown.
+- **Produção**: exportar `ALERTMANAGER_WEBHOOK_URL`/`_CRITICAL_URL` e as variáveis SMTP; remover o `webhook-sink`. Documentado em [`observability/README.md`](../observability/README.md).
 
 ---
 
@@ -658,7 +673,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 36. ~~5.42 E2E independente do seed~~ ✅ (tenant provisionado via API por spec e desativado ao final)
 37. ~~5.44 CI (GitHub Actions)~~ ✅ (backend, integração com Postgres, web e stack com E2E + k6 smoke)
 38. ~~5.43 Suítes de integração restauradas~~ ✅ (papéis fixos do trigger, `sequencia` e usuário real nos claims)
-39. Alertmanager para as regras de `observability/prometheus/alerts.yml` — pendente
+39. ~~5.45 Alertmanager~~ ✅ (webhook plugável + e-mail opt-in por env, com inibição de sintomas)
 40. TTL das chaves `chamada_pracas:sse:seq:*` no Redis — pendente
 
 ---

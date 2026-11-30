@@ -7,6 +7,13 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
+# Alertas avaliados aqui são enviados ao Alertmanager (5.45), que cuida de
+# agrupamento, deduplicação, inibição e entrega nos canais configurados.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   - job_name: chamada-pracas-api
     metrics_path: /metrics

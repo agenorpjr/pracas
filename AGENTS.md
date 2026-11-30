@@ -133,11 +133,15 @@ então não depende de dados de demo — só da conta de super-admin criada pelo
 9. **Trigger de papéis fixos**: `create_empresa_fixed_roles` precisa criar
    ADMIN/OPERADOR/PAINEL (migration 000016).
 10. **CNPJ**: `isValidCNPJ` não pode usar backreference (`\1`) — RE2 não suporta.
+11. **Alertmanager não expande env**: o `alertmanager.yml.tmpl` é renderizado por
+    [`observability/alertmanager/entrypoint.sh`](observability/alertmanager/entrypoint.sh)
+    (não existe `--config.expand-env` no Alertmanager). Ao adicionar uma variável
+    nova, inclua-a na lista `VARS` do script e no `environment` do overlay.
 
 ## Onde ler mais
 
 - Status/decisões/histórico: [`plans/plano-execucao-continuidade.md`](plans/plano-execucao-continuidade.md)
 - Setup e comandos: [`README.md`](README.md)
 - E2E: [`e2e/README.md`](e2e/README.md) · Load test: [`loadtest/REPORT.md`](loadtest/REPORT.md)
-- Observabilidade: [`observability/README.md`](observability/README.md)
+- Observabilidade: [`observability/README.md`](observability/README.md) (Prometheus + Alertmanager + Grafana)
 - Contrato da API: [`api/openapi.yaml`](api/openapi.yaml) (ou `/docs` em dev)

@@ -75,6 +75,9 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 - `internal/events`: `EventHub` + `Bus` (in-memory por padrão; Redis pub/sub quando
   `REDIS_URL` está definido). `seq` monotônico por loja; o cliente detecta gaps e
   ressincroniza via snapshot.
+- As chaves `chamada_pracas:sse:seq:*` têm TTL (`SSE_SEQ_TTL`, default 24h)
+  renovado a cada evento (INCR + PEXPIRE atômicos). Se a chave expirar, o seq
+  reinicia e o painel ressincroniza (o cliente trata `seq` menor como reset).
 
 ## Convenções
 

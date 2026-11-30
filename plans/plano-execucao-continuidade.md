@@ -159,9 +159,10 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.43 Suítes de integração restauradas | ✅ | `auth`/`handler` voltaram a passar: papéis fixos vêm do trigger (000016) e `sequencia` é preenchida (000012) |
 | 5.44 CI (GitHub Actions) | ✅ | `.github/workflows/ci.yml`: backend, integração (Postgres descartável), web e stack (E2E + k6 smoke) |
 | 5.45 Alertmanager | ✅ | entrega dos alertas com agrupamento/deduplicação/inibição; webhook plugável + e-mail opt-in por env |
+| 5.46 TTL do seq SSE no Redis | ✅ | `INCR` + `PEXPIRE` atômicos (`SSE_SEQ_TTL`, default 24h); painel ressincroniza se o seq reiniciar |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
-Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico e TTL das chaves `chamada_pracas:sse:seq:*` no Redis.
+Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
 
 ### 2.9 Correção de hidratação via nginx (não regredir)
 
@@ -392,6 +393,15 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
   - `amtool alert add TesteAlerta severity=warning` → `POST /alerts` no sink após 30s (group_wait).
   - `amtool alert add ChamadaPracasAPIDown severity=critical` → `POST /alerts-critical`; o alerta `ChamadaPracasHighErrorRate` ficou `inhibitedBy` o APIDown.
 - **Produção**: exportar `ALERTMANAGER_WEBHOOK_URL`/`_CRITICAL_URL` e as variáveis SMTP; remover o `webhook-sink`. Documentado em [`observability/README.md`](../observability/README.md).
+
+### 2.23 Sessão 2026-11-30 — TTL do seq SSE no Redis
+
+#### 5.46 TTL das chaves `chamada_pracas:sse:seq:*` ✅
+- **Problema**: o contador de seq por loja era criado com `INCR` e nunca expirava — uma chave por loja ficava no Redis para sempre (vazamento lento, sem limite por tenant).
+- **Solução** ([`internal/events/bus.go`](../internal/events/bus.go)): script Lua com `INCR` + `PEXPIRE` na mesma operação atômica, renovando o TTL a cada evento (sliding). TTL configurável por `SSE_SEQ_TTL` (default 24h) em [`internal/config/config.go`](../internal/config/config.go) e repassado por `NewRedisEventHubWithSeqTTL` ([`internal/events/events.go`](../internal/events/events.go), [`cmd/api/main.go`](../cmd/api/main.go)).
+- **Reset do seq**: se a chave expirar (loja ociosa), o contador reinicia em 1. O painel passou a tratar `seq` **menor** que o último como reset e ressincroniza via snapshot ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)); `seq` igual continua sendo ignorado como duplicata.
+- **Testes**: `TestRedisBusSeqKeyHasTTL` e `TestRedisBusSeqKeyUsesDefaultTTL` (miniredis) + `TestLoadReadsSSESeqTTL` (config). Validado também contra o Redis real do stack de dev (`TEST_REDIS_URL`): chave criada com TTL ~24h e API logando `seq_ttl=86400000`.
+- **Config**: `SSE_SEQ_TTL` documentado em [`.env.example`](../.env.example), [`.env.production.example`](../.env.production.example) e nos composes de dev/prod.
 
 ---
 
@@ -674,7 +684,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 37. ~~5.44 CI (GitHub Actions)~~ ✅ (backend, integração com Postgres, web e stack com E2E + k6 smoke)
 38. ~~5.43 Suítes de integração restauradas~~ ✅ (papéis fixos do trigger, `sequencia` e usuário real nos claims)
 39. ~~5.45 Alertmanager~~ ✅ (webhook plugável + e-mail opt-in por env, com inibição de sintomas)
-40. TTL das chaves `chamada_pracas:sse:seq:*` no Redis — pendente
+40. ~~5.46 TTL das chaves `chamada_pracas:sse:seq:*` no Redis~~ ✅ (`INCR` + `PEXPIRE` atômicos, `SSE_SEQ_TTL` default 24h)
 
 ---
 

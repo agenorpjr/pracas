@@ -67,12 +67,12 @@ func main() {
 	// multi-instância); caso contrário, in-memory (instância única).
 	var eventHub *events.EventHub
 	if cfg.RedisURL != "" {
-		hub, err := events.NewRedisEventHub(ctx, cfg.RedisURL)
+		hub, err := events.NewRedisEventHubWithSeqTTL(ctx, cfg.RedisURL, cfg.SSESeqTTL)
 		if err != nil {
 			log.Fatal().Err(err).Msg("Failed to initialize Redis event bus")
 		}
 		eventHub = hub
-		log.Info().Msg("SSE event bus: Redis pub/sub (multi-instância)")
+		log.Info().Dur("seq_ttl", cfg.SSESeqTTL).Msg("SSE event bus: Redis pub/sub (multi-instância)")
 	} else {
 		eventHub = events.NewEventHub()
 		log.Info().Msg("SSE event bus: in-memory (instância única)")

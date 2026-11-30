@@ -25,6 +25,9 @@ type Config struct {
 	// RedisURL habilita o SSE multi-instância (pub/sub + seq global). Vazio
 	// mantém o hub in-memory de instância única.
 	RedisURL string
+	// SSESeqTTL é o TTL das chaves chamada_pracas:sse:seq:* no Redis (renovado
+	// a cada evento). Evita que uma chave por loja fique para sempre.
+	SSESeqTTL time.Duration
 	// LoginRateLimitDisabled desativa o rate limit/lockout de login. Use
 	// apenas em desenvolvimento para não travar testes manuais.
 	LoginRateLimitDisabled bool
@@ -41,6 +44,7 @@ func Load() *Config {
 		Timezone:               getEnv("APP_TIMEZONE", "America/Sao_Paulo"),
 		MetricsToken:           getEnv("METRICS_TOKEN", ""),
 		RedisURL:               getEnv("REDIS_URL", ""),
+		SSESeqTTL:              getDuration("SSE_SEQ_TTL", 24*time.Hour),
 		LoginRateLimitDisabled: getEnv("LOGIN_RATE_LIMIT_DISABLED", "") == "true",
 	}
 }
@@ -59,6 +63,20 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+// getDuration lê uma duração no formato do time.ParseDuration (ex.: "24h",
+// "30m"). Valor inválido ou vazio cai no default.
+func getDuration(key string, defaultValue time.Duration) time.Duration {
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil || parsed <= 0 {
+		return defaultValue
+	}
+	return parsed
 }
 
 func (c *Config) ServerAddress() string {

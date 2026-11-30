@@ -34,6 +34,8 @@ services:
       - LOG_FORMAT=console
       # SSE multi-instância (5.7): pub/sub + seq global no Redis.
       - REDIS_URL=redis://redis:6379/0
+      # TTL das chaves de seq por loja (renovado a cada evento).
+      - SSE_SEQ_TTL=24h
       # Em dev, desativa o rate limit/lockout de login para não travar testes.
       - LOGIN_RATE_LIMIT_DISABLED=true
     depends_on:

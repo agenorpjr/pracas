@@ -125,6 +125,49 @@ func TestRedisBusSeqIsMonotonicAcrossInstances(t *testing.T) {
 	require.Equal(t, uint64(3), hubA.CurrentSeq(loja))
 }
 
+// TestRedisBusSeqKeyHasTTL garante que o contador por loja não fica no Redis
+// para sempre: cada INCR renova o TTL da chave (5.46).
+func TestRedisBusSeqKeyHasTTL(t *testing.T) {
+	mr := miniredis.RunT(t)
+	url := "redis://" + mr.Addr() + "/0"
+
+	ctx := context.Background()
+	hub, err := NewRedisEventHubWithSeqTTL(ctx, url, 90*time.Second)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = hub.Close() })
+
+	loja := uuid.New()
+	hub.PublishEvent(loja, uuid.New(), uuid.New(), uuid.New(), "Praça 1", "A001", "CHAMADO", EventPracaChamada, nil, nil)
+
+	key := redisSeqKeyPrefix + loja.String()
+	value, err := mr.Get(key)
+	require.NoError(t, err)
+	require.Equal(t, "1", value, "contador deve ser incrementado")
+
+	ttl := mr.TTL(key)
+	require.Greater(t, ttl, time.Duration(0), "chave de seq deve ter TTL")
+	require.LessOrEqual(t, ttl, 90*time.Second, "TTL não pode exceder o configurado")
+}
+
+// TestRedisBusSeqKeyUsesDefaultTTL cobre o fallback quando nenhum TTL é
+// informado (NewRedisEventHub).
+func TestRedisBusSeqKeyUsesDefaultTTL(t *testing.T) {
+	mr := miniredis.RunT(t)
+	url := "redis://" + mr.Addr() + "/0"
+
+	ctx := context.Background()
+	hub, err := NewRedisEventHub(ctx, url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = hub.Close() })
+
+	loja := uuid.New()
+	hub.PublishEvent(loja, uuid.New(), uuid.New(), uuid.New(), "Praça 1", "A001", "CHAMADO", EventPracaChamada, nil, nil)
+
+	ttl := mr.TTL(redisSeqKeyPrefix + loja.String())
+	require.Greater(t, ttl, time.Duration(0), "chave de seq deve ter TTL default")
+	require.LessOrEqual(t, ttl, defaultSeqTTL)
+}
+
 // TestRedisBusRealRedis exercita o caminho real contra um Redis externo
 // (ex.: o do stack de dev). Roda apenas quando TEST_REDIS_URL está definido.
 func TestRedisBusRealRedis(t *testing.T) {

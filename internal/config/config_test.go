@@ -4,7 +4,36 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
+
+// TestLoadReadsSSESeqTTL cobre o TTL das chaves de seq do SSE (5.46): valor
+// válido é aplicado, inválido/ausente cai no default de 24h.
+func TestLoadReadsSSESeqTTL(t *testing.T) {
+	orig := os.Getenv("SSE_SEQ_TTL")
+	t.Cleanup(func() {
+		if orig == "" {
+			os.Unsetenv("SSE_SEQ_TTL")
+		} else {
+			os.Setenv("SSE_SEQ_TTL", orig)
+		}
+	})
+
+	os.Setenv("SSE_SEQ_TTL", "30m")
+	if got := Load().SSESeqTTL; got != 30*time.Minute {
+		t.Fatalf("SSE_SEQ_TTL=30m: esperado 30m, obtido %s", got)
+	}
+
+	os.Setenv("SSE_SEQ_TTL", "invalido")
+	if got := Load().SSESeqTTL; got != 24*time.Hour {
+		t.Fatalf("SSE_SEQ_TTL inválido: esperado default 24h, obtido %s", got)
+	}
+
+	os.Unsetenv("SSE_SEQ_TTL")
+	if got := Load().SSESeqTTL; got != 24*time.Hour {
+		t.Fatalf("SSE_SEQ_TTL ausente: esperado default 24h, obtido %s", got)
+	}
+}
 
 func TestLoadRequiresJWTSecretInProduction(t *testing.T) {
 	// Save and set ENV=production

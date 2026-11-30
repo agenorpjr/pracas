@@ -53,6 +53,8 @@ services:
       - METRICS_TOKEN=${METRICS_TOKEN:-}
       # SSE multi-instância (5.7): pub/sub + seq global no Redis.
       - REDIS_URL=redis://redis:6379/0
+      # TTL das chaves de seq por loja (renovado a cada evento).
+      - SSE_SEQ_TTL=${SSE_SEQ_TTL:-24h}
     depends_on:
       postgres:
         condition: service_healthy

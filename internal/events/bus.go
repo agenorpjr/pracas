@@ -82,7 +82,19 @@ const (
 	redisEventsChannel = "chamada_pracas:sse:events"
 	// redisSeqKeyPrefix prefixa o contador atômico por loja (INCR).
 	redisSeqKeyPrefix = "chamada_pracas:sse:seq:"
+	// defaultSeqTTL é o TTL aplicado ao contador de seq de cada loja. Sem ele,
+	// uma chave por loja ficaria no Redis para sempre (vazamento lento). O TTL
+	// é renovado a cada evento (sliding), então só expira em lojas ociosas.
+	defaultSeqTTL = 24 * time.Hour
 )
+
+// incrSeqScript incrementa o contador e renova o TTL na mesma operação
+// atômica, evitando uma janela em que a chave exista sem expiração.
+var incrSeqScript = redis.NewScript(`
+local seq = redis.call('INCR', KEYS[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[1])
+return seq
+`)
 
 // redisEnvelope é o payload publicado no canal. Origin identifica a instância
 // publicadora para que ela não entregue o próprio evento duas vezes (uma pela
@@ -97,6 +109,7 @@ type redisBus struct {
 	pubsub  *redis.PubSub
 	deliver DeliverFunc
 	origin  string
+	seqTTL  time.Duration
 
 	mu  sync.Mutex
 	seq map[uuid.UUID]uint64
@@ -108,10 +121,13 @@ type redisBus struct {
 // newRedisBus conecta ao Redis, confirma a assinatura do canal e inicia a
 // rotina de escuta. A assinatura é confirmada antes do retorno para que
 // nenhum evento publicado logo após a criação seja perdido.
-func newRedisBus(ctx context.Context, redisURL string, deliver DeliverFunc) (*redisBus, error) {
+func newRedisBus(ctx context.Context, redisURL string, seqTTL time.Duration, deliver DeliverFunc) (*redisBus, error) {
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse REDIS_URL: %w", err)
+	}
+	if seqTTL <= 0 {
+		seqTTL = defaultSeqTTL
 	}
 
 	client := redis.NewClient(opts)
@@ -138,6 +154,7 @@ func newRedisBus(ctx context.Context, redisURL string, deliver DeliverFunc) (*re
 		pubsub:  pubsub,
 		deliver: deliver,
 		origin:  uuid.NewString(),
+		seqTTL:  seqTTL,
 		seq:     make(map[uuid.UUID]uint64),
 		cancel:  cancel,
 	}
@@ -176,7 +193,11 @@ func (b *redisBus) listen(ctx context.Context) {
 }
 
 func (b *redisBus) Publish(ctx context.Context, lojaID uuid.UUID, event *Event) error {
-	seq, err := b.client.Incr(ctx, redisSeqKeyPrefix+lojaID.String()).Result()
+	// INCR + PEXPIRE atômicos: o contador por loja nunca fica sem TTL.
+	seq, err := incrSeqScript.Run(ctx, b.client,
+		[]string{redisSeqKeyPrefix + lojaID.String()},
+		b.seqTTL.Milliseconds(),
+	).Int64()
 	if err != nil {
 		return fmt.Errorf("redis incr: %w", err)
 	}

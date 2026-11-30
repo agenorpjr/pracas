@@ -103,8 +103,11 @@ export function usePublicPanelSnapshot(lojaId: string, initialSnapshot: PublicPa
         try {
           const value: unknown = JSON.parse(message.data);
           if (!isPublicPanelEvent(value)) return;
-          if (value.seq <= lastSeq) return;
-          if (value.seq !== lastSeq + 1) {
+          // seq igual = entrega duplicada (ignora). seq menor = o contador do
+          // servidor foi reiniciado (ex.: TTL da chave no Redis expirou), então
+          // o painel precisa ressincronizar em vez de descartar o evento.
+          if (value.seq === lastSeq) return;
+          if (value.seq < lastSeq || value.seq !== lastSeq + 1) {
             void resync();
             return;
           }

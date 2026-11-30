@@ -71,10 +71,16 @@ func NewEventHub() *EventHub {
 // Múltiplas réplicas da API passam a entregar o mesmo evento ao painel,
 // mantendo o seq monotônico por loja (contador atômico no Redis).
 func NewRedisEventHub(ctx context.Context, redisURL string) (*EventHub, error) {
+	return NewRedisEventHubWithSeqTTL(ctx, redisURL, 0)
+}
+
+// NewRedisEventHubWithSeqTTL é igual a NewRedisEventHub, mas define o TTL das
+// chaves de seq por loja (renovado a cada evento). TTL <= 0 usa o default.
+func NewRedisEventHubWithSeqTTL(ctx context.Context, redisURL string, seqTTL time.Duration) (*EventHub, error) {
 	h := &EventHub{
 		subscribers: make(map[uuid.UUID]map[chan *Event]bool),
 	}
-	bus, err := newRedisBus(ctx, redisURL, h.fanout)
+	bus, err := newRedisBus(ctx, redisURL, seqTTL, h.fanout)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, Monitor, Wrench, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -137,9 +138,17 @@ export function NovoUsuarioModal({ onClose, lojas, onCreated }: NovoUsuarioModal
       size="lg"
     >
       {semLojas ? (
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          Você não tem lojas no seu escopo de gestão de usuários.
-        </p>
+        <div className="space-y-3">
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            Nenhuma loja no seu escopo de gestão de usuários. Cadastre uma loja antes de criar usuários.
+          </p>
+          <Link
+            href="/dashboard"
+            className="inline-flex h-9 items-center rounded-md border border-[var(--color-border)] px-3 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-bg)]"
+          >
+            Ir para Lojas
+          </Link>
+        </div>
       ) : (
         <form onSubmit={submit} className="space-y-5">
           <fieldset>
@@ -214,7 +223,7 @@ export function NovoUsuarioModal({ onClose, lojas, onCreated }: NovoUsuarioModal
                 <p role="alert" className="mt-2 text-sm text-[var(--color-error-text)]">{plazaError.message}</p>
               ) : pracas.length === 0 ? (
                 <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                  Cadastre uma praça ativa nesta loja antes de criar o operador.
+                  Nenhuma praça ativa nesta loja. Escolha outra loja ou cadastre uma praça antes de criar o operador.
                 </p>
               ) : (
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">

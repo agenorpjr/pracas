@@ -13,6 +13,9 @@ export default async function UsuariosPage() {
   const me = await getMeAction();
   if (!me.ok && (me.reason === "no_session" || me.reason === "invalid_session")) redirect("/");
   if (!me.ok) return <AppLayout><PageMessage message={me.message} /></AppLayout>;
+  // O super-admin de plataforma gerencia empresas (cross-tenant), não usuários
+  // de um tenant: sem lojas no escopo, a tela de usuários não faz sentido.
+  if (me.data.is_platform_admin) redirect("/plataforma");
   if (!me.data.permissoes.includes("usuario.gerenciar")) return <AppLayout><PageMessage message="Sua conta não tem permissão para gerenciar usuários." /></AppLayout>;
 
   const [usersResult, storesResult] = await Promise.all([listUsuariosAction(), listLojasGerenciaveisAction()]);

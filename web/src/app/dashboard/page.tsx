@@ -42,6 +42,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   // painel público da própria loja (painel.visualizar).
   const me = await getMeAction();
   if (me.ok) {
+    // Super-admin de plataforma gerencia empresas, não lojas/praças.
+    if (me.data.is_platform_admin) redirect("/plataforma");
     const permissoes = me.data.permissoes;
     const canManage = ["loja.gerenciar", "usuario.gerenciar", "praca.gerenciar"].some((perm) =>
       permissoes.includes(perm),

@@ -163,6 +163,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.47 Filtro de empresas inativas | ✅ | `/plataforma` oculta inativas por padrão; toggle "Mostrar inativas (N)" revela |
 | 5.48 Sidebar com "Sair" fixo | ✅ | sidebar em `h-screen` + `sticky`, nav com scroll próprio e rodapé sempre visível |
 | 5.49 Criar usuário em modal | ✅ | um único "Novo usuário" com seletor de papel (Operador/Painel); formulários inline removidos |
+| 5.50 Super-admin fora de `/dashboard` | ✅ | `is_platform_admin` é redirecionado para `/plataforma` (sem lojas no escopo, a tela de usuários não carregava praças) |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
@@ -432,6 +433,15 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Detalhes**: o modal é montado apenas quando aberto (estado limpo a cada abertura); o loading das praças é derivado do resultado por loja (sem `setState` síncrono em effect, respeitando `react-hooks/set-state-in-effect`); o submit chama `createOperadorAction` ou `createPainelViewerAction` conforme o papel.
 - **Limpeza**: `OperadoresAdmin.tsx` e `PainelViewerAdmin.tsx` foram substituídos por [`UsuariosAdmin.tsx`](../web/src/components/dashboard/UsuariosAdmin.tsx) (lista + edição + modal).
 - **Teste**: [`operador.spec.ts`](../e2e/tests/operador.spec.ts) valida que não há mais formulário fixo, que o modal abre com "Operador" selecionado e que fecha pelo "Cancelar".
+
+### 2.27 Sessão 2026-11-30 — Super-admin fora das telas de tenant
+
+#### 5.50 Super-admin redirecionado para `/plataforma` ✅
+- **Sintoma**: ao abrir "Novo usuário" logado como super-admin, o modal não listava praças — a empresa "Plataforma" não tem lojas, então o escopo de gestão de usuários vem vazio.
+- **Causa**: o super-admin tem papel ADMIN na empresa da plataforma, então passava pela checagem de `usuario.gerenciar` e acessava `/dashboard` e `/dashboard/usuarios` por URL direta (o menu já escondia esses itens).
+- **Correção**: [`/dashboard`](../web/src/app/dashboard/page.tsx) e [`/dashboard/usuarios`](../web/src/app/dashboard/usuarios/page.tsx) redirecionam `is_platform_admin` para `/plataforma` — o super-admin gerencia empresas, não lojas/usuários de um tenant.
+- **UX do modal**: sem lojas, a mensagem agora orienta e oferece "Ir para Lojas"; sem praças na loja escolhida, sugere trocar de loja ou cadastrar uma praça.
+- **Validação**: teste temporário confirmando o redirect de `/dashboard` e `/dashboard/usuarios` para `/plataforma`; modal com tenant admin continua carregando as praças; Playwright 4/4.
 
 ---
 
@@ -718,6 +728,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 41. ~~5.47 Filtro de empresas inativas~~ ✅ (ocultas por padrão, toggle "Mostrar inativas")
 42. ~~5.48 Sidebar com "Sair" fixo~~ ✅ (`h-screen` + `sticky`, nav com scroll e rodapé sempre visível)
 43. ~~5.49 Criar usuário em modal~~ ✅ (seletor de papel, praças só para operador)
+44. ~~5.50 Super-admin fora de `/dashboard`~~ ✅ (redirect para `/plataforma`)
 
 ---
 

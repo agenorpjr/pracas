@@ -166,6 +166,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.50 Super-admin fora de `/dashboard` | ✅ | `is_platform_admin` é redirecionado para `/plataforma` (sem lojas no escopo, a tela de usuários não carregava praças) |
 | 5.51 Painel sem badge "CP" | ✅ | cabeçalho do painel público mostra só o nome da loja |
 | 5.52 Tela de operar praça | ✅ | praça em destaque, input sempre focado (Enter para chamar) e cards mais legíveis |
+| 5.53 E2E de criação de usuário pela UI | ✅ | `usuario.spec.ts` cria operador pelo modal, valida a lista e o login em `/operacao`; 5/5 specs |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e export CSV do histórico.
@@ -451,6 +452,17 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Problema**: o cabeçalho do painel exibia um quadrado verde com "CP" (iniciais de Chamada Praças) antes do nome do estabelecimento — sem significado para quem está no salão.
 - **Solução** ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)): o badge foi removido; o cabeçalho mostra apenas o nome da loja (uppercase, com sombra), mantendo status "Ao vivo", relógio, tela cheia e sair.
 - **Validação**: teste temporário garantindo que o texto "CP" não existe mais no painel + screenshot em 1280×720; Playwright 4/4.
+
+### 2.30 Sessão 2026-11-30 — E2E do fluxo de criação de usuário pela UI
+
+#### 5.53 E2E de criação de usuário pela UI ✅
+- **Problema**: o spec de operador só abria e fechava o modal "Novo usuário"; a criação real (papel + praça) e o login do usuário criado não eram exercitados.
+- **Solução**: novo [`e2e/tests/usuario.spec.ts`](../e2e/tests/usuario.spec.ts) — provisiona o tenant via API, loga como admin do tenant, abre o modal, preenche nome/e-mail/senha, seleciona a loja e a praça, cria o operador e valida:
+  - o modal fecha com o feedback "Operador … criado com acesso às praças selecionadas";
+  - o usuário aparece na lista com o resumo "Operador · <loja> · 1 praça(s)";
+  - o operador criado loga e é encaminhado para `/operacao`, vendo a praça autorizada.
+- **Validação**: `cd e2e && npx playwright test` → **5/5 verde** (flow, operador, painel, plataforma e usuário).
+- **Documentação**: [`e2e/README.md`](../e2e/README.md) atualizado com o novo fluxo e o spec.
 
 ### 2.29 Sessão 2026-11-30 — Melhorias na tela de operar praça
 
@@ -749,6 +761,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 44. ~~5.50 Super-admin fora de `/dashboard`~~ ✅ (redirect para `/plataforma`)
 45. ~~5.51 Painel sem badge "CP"~~ ✅ (cabeçalho só com o nome da loja)
 46. ~~5.52 Tela de operar praça~~ ✅ (praça em destaque, input sempre focado, cards legíveis)
+47. ~~5.53 E2E de criação de usuário pela UI~~ ✅ (operador criado pelo modal, listado e logando em `/operacao`; 5/5 specs)
 
 ---
 

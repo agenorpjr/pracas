@@ -7,6 +7,7 @@ Suíte de ponta a ponta do Chamada Praças, executada contra o **stack de dev**
 - `super-admin → /plataforma → cria empresa + admin`
 - `operador → /operacao` e edição completa pelo admin
 - `somente painel → /painel → painel público da loja`
+- `admin cria operador pelo modal → operador aparece na lista → loga em /operacao`
 
 ## Pré-requisitos
 
@@ -74,6 +75,9 @@ O certificado self-signed é aceito via `ignoreHTTPSErrors: true`.
 - [`tests/painel.spec.ts`](./tests/painel.spec.ts) — usuário com apenas
   `painel.visualizar` cai no painel público da loja vinculada (e `/dashboard`
   devolve para ele).
+- [`tests/usuario.spec.ts`](./tests/usuario.spec.ts) — o admin cria um operador
+  de verdade pelo modal "Novo usuário" (papel Operador + praça), confirma que
+  ele aparece na lista e que consegue logar em `/operacao`.
 
 ## Observações
 

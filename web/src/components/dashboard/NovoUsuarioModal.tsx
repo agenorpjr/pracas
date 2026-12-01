@@ -193,14 +193,14 @@ export function NovoUsuarioModal({ onClose, lojas, onCreated }: NovoUsuarioModal
               <input
                 required
                 type="password"
-                minLength={12}
+                minLength={6}
                 maxLength={72}
                 autoComplete="new-password"
                 value={senha}
                 onChange={(event) => setSenha(event.target.value)}
                 className={fieldClass}
               />
-              <span className="text-xs text-[var(--color-text-tertiary)]">Mínimo de 12 caracteres.</span>
+              <span className="text-xs text-[var(--color-text-tertiary)]">Mínimo de 6 caracteres (ex.: PIN de 6 dígitos).</span>
             </label>
             <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
               Loja

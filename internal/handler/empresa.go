@@ -253,8 +253,8 @@ func (h *Handler) CreateEmpresaComAdmin(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "nome/admin_nome/admin_email is too long", http.StatusBadRequest)
 		return
 	}
-	if len(req.AdminSenha) < 12 || len(req.AdminSenha) > 72 {
-		http.Error(w, "admin_senha must be 12 to 72 bytes", http.StatusBadRequest)
+	if err := validateTenantPassword(req.AdminSenha); err != nil {
+		http.Error(w, "admin_senha: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	if !isValidCNPJ(req.Cnpj) {
@@ -751,8 +751,8 @@ func (h *Handler) UpdateEmpresaAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Senha != nil {
-		if len(*req.Senha) < 12 || len(*req.Senha) > 72 {
-			http.Error(w, "Senha must be 12 to 72 bytes", http.StatusBadRequest)
+		if err := validateTenantPassword(*req.Senha); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(*req.Senha), bcrypt.DefaultCost)

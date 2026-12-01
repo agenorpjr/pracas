@@ -171,6 +171,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.55 Excluir empresa (hard delete) | ✅ | `DELETE /api/v1/empresas/{id}` (super-admin), bloqueia plataforma e lojas ativas, modal com confirmação por nome |
 | 5.56 Métricas por loja | ✅ | `loja_id` em `tickets_created_total` e `sse_clients`; painéis "por loja" e "top 5 lojas" no Grafana |
 | 5.57 Badge de CI no README | ✅ | badge do workflow `ci.yml` (branch `master`) no topo do README |
+| 5.58 Política de senha curta | ✅ | usuários de tenant aceitam 6+ bytes (PIN de 6 dígitos); super-admin mantém 12+ |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e canal real do Alertmanager em produção.
@@ -456,6 +457,15 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Problema**: o cabeçalho do painel exibia um quadrado verde com "CP" (iniciais de Chamada Praças) antes do nome do estabelecimento — sem significado para quem está no salão.
 - **Solução** ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)): o badge foi removido; o cabeçalho mostra apenas o nome da loja (uppercase, com sombra), mantendo status "Ao vivo", relógio, tela cheia e sair.
 - **Validação**: teste temporário garantindo que o texto "CP" não existe mais no painel + screenshot em 1280×720; Playwright 4/4.
+
+### 2.35 Sessão 2026-12-01 — Política de senha curta para usuários de tenant
+
+#### 5.58 Senha de 6 dígitos para usuários de tenant ✅
+- **Decisão de produto**: usuários de tenant (ADMIN, OPERADOR e PAINEL) podem usar senha de 6 a 72 bytes — na prática um PIN de 6 dígitos para operar no salão. O super-admin de plataforma (cross-tenant) mantém o mínimo forte de 12 bytes.
+- **Justificativa**: o operador não tem responsabilidade financeira e o espaço reduzido é compensado pelo lockout progressivo do login (5 falhas = 5 min, 10 = 15 min, 15+ = 30 min) e pelo rate limit por IP (10/min).
+- **Backend**: [`password.go`](../internal/handler/password.go) centraliza `validateTenantPassword` (6–72), `validatePlatformPassword` (12–72) e `validatePasswordForUser` (escolhe pelo `IsPlatformAdmin` do alvo). Aplicado em `CreateOperador`, `CreatePainelViewer`, `CreateUsuario`, `UpdateUsuarioAdmin` (após carregar o alvo), `CreateEmpresaComAdmin` e `UpdateEmpresaAdmin`.
+- **Frontend**: `minLength` 6 e dica "Mínimo de 6 caracteres (ex.: PIN de 6 dígitos)" em [`NovoUsuarioModal`](../web/src/components/dashboard/NovoUsuarioModal.tsx), [`UsuariosAdmin`](../web/src/components/dashboard/UsuariosAdmin.tsx) e [`EmpresasAdmin`](../web/src/components/plataforma/EmpresasAdmin.tsx); o perfil do super-admin ([`PerfilSuperAdmin`](../web/src/components/plataforma/PerfilSuperAdmin.tsx)) continua com 12.
+- **Testes**: [`password_test.go`](../internal/handler/password_test.go) cobre 6/5/73 bytes e a distinção tenant × plataforma; [`usuario.spec.ts`](../e2e/tests/usuario.spec.ts) cria o operador pelo modal com PIN `123456` e loga com ele. Validação manual: `com-admin` com `123456` → 201 e login → 200; com `12345` → 400.
 
 ### 2.34 Sessão 2026-11-30 — Badge de CI no README
 
@@ -807,6 +817,7 @@ DEV_SEED_ENABLED=true DEV_SEED_ADMIN_PASSWORD='DevSenhaForte123' ENV=development
 49. ~~5.55 Excluir empresa (hard delete)~~ ✅ (super-admin, bloqueia plataforma/lojas ativas, confirmação por nome e cascata transacional)
 50. ~~5.56 Métricas por loja~~ ✅ (`loja_id` em tickets/SSE, alerta agregado e painéis "top lojas" no Grafana)
 51. ~~5.57 Badge de CI no README~~ ✅ (workflow `ci.yml`, branch `master`)
+52. ~~5.58 Política de senha curta~~ ✅ (tenant 6+, super-admin 12+, lockout como compensação)
 
 ---
 
@@ -862,6 +873,7 @@ curl -sk -b /tmp/cj.txt -o /dev/null -w "%{http_code}\n" https://localhost:8443/
 11. ~~Usuário com apenas `painel.visualizar`: qual destino após o login?~~ → **`/painel`**, que encaminha para o painel público da loja vinculada; sem loja, mostra mensagem orientando o admin.
 12. ~~E2E: depender do seed de dev ou provisionar o próprio tenant?~~ → **provisionar via API** (empresa + admin + loja + praça por spec) e desativar ao final; hard delete de empresa continua fora da API (limpeza do banco de dev via `scripts/cleanup-e2e-tenants.sh`).
 13. ~~Excluir empresa: hard delete ou manter só ativação/desativação?~~ → **hard delete** via `DELETE /api/v1/empresas/{id}` (super-admin), bloqueado para a empresa da plataforma e para empresas com lojas ativas; confirmação por nome na UI e cascata transacional.
+14. ~~Política de senha: manter 12+ ou permitir PIN curto?~~ → **usuários de tenant com 6+ bytes** (PIN de 6 dígitos); **super-admin mantém 12+**. O lockout progressivo e o rate limit por IP compensam o espaço reduzido.
 
 ### Em aberto
 (nenhuma decisão pendente)

@@ -1,6 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { cleanupTenant, provisionTenant, TENANT_PASSWORD } from "./support/tenant";
 
+// Usuários de tenant aceitam PIN curto (decisão de produto 2026-12-01).
+const OPERADOR_PIN = "123456";
+
 // Cobre o fluxo real de criação de usuário pela UI: o admin do tenant abre o
 // modal "Novo usuário", cria um operador com praça autorizada, confirma que ele
 // aparece na lista e que consegue logar caindo em /operacao.
@@ -30,7 +33,7 @@ test("usuário: admin cria operador pelo modal e o operador loga em /operacao", 
     // 3. Preenche os dados do operador e seleciona a praça do tenant.
     await dialog.getByLabel("Nome").fill(operadorNome);
     await dialog.getByLabel("E-mail").fill(operadorEmail);
-    await dialog.getByLabel("Senha inicial").fill(TENANT_PASSWORD);
+    await dialog.getByLabel("Senha inicial").fill(OPERADOR_PIN);
     await dialog.getByLabel("Loja").selectOption(tenant.loja.id);
 
     const pracaCheckbox = dialog.getByRole("checkbox", { name: tenant.praca.nome });
@@ -53,7 +56,7 @@ test("usuário: admin cria operador pelo modal e o operador loga em /operacao", 
     await page.context().clearCookies();
     await page.goto("/");
     await page.fill("#login-email", operadorEmail);
-    await page.fill("#login-password", TENANT_PASSWORD);
+    await page.fill("#login-password", OPERADOR_PIN);
     await page.getByRole("button", { name: "Entrar" }).click();
     await page.waitForURL("**/operacao");
     await expect(page.getByRole("heading", { name: "Minhas praças de operação" })).toBeVisible();

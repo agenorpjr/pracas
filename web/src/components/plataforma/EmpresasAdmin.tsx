@@ -416,11 +416,11 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
                 placeholder="admin@empresa.com"
               />
             </Field>
-            <Field label="Senha inicial" hint="Mínimo de 12 caracteres.">
+            <Field label="Senha inicial" hint="Mínimo de 6 caracteres (ex.: PIN de 6 dígitos).">
               <input
                 required
                 type="password"
-                minLength={12}
+                minLength={6}
                 maxLength={72}
                 value={adminSenha}
                 onChange={(e) => setAdminSenha(e.target.value)}
@@ -498,10 +498,10 @@ export function EmpresasAdmin({ initialData, initialError }: EmpresasAdminProps)
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Nova senha (opcional)" hint="Mínimo de 12 caracteres. Deixe em branco para manter.">
+                <Field label="Nova senha (opcional)" hint="Mínimo de 6 caracteres. Deixe em branco para manter.">
                   <input
                     type="password"
-                    minLength={12}
+                    minLength={6}
                     maxLength={72}
                     autoComplete="new-password"
                     value={editAdminSenha}

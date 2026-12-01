@@ -243,7 +243,7 @@ function EditUsuarioForm({ usuario, lojas, onCancel, onSaved }: { usuario: Usuar
           )}
         </>
       )}
-      <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nova senha (opcional)<input type="password" minLength={12} maxLength={72} autoComplete="new-password" value={senha} onChange={(event) => setSenha(event.target.value)} className={fieldClass} /><span className="text-xs">Deixe em branco para manter a senha atual.</span></label>
+      <label className="grid gap-1 text-sm text-[var(--color-text-secondary)]">Nova senha (opcional)<input type="password" minLength={6} maxLength={72} autoComplete="new-password" value={senha} onChange={(event) => setSenha(event.target.value)} className={fieldClass} /><span className="text-xs">Mínimo de 6 caracteres. Deixe em branco para manter a senha atual.</span></label>
       {error && <ErrorAlert className="sm:col-span-2">{error.message}</ErrorAlert>}
       <div className="flex items-end gap-2 sm:col-span-2">
         <Button type="submit" size="sm" variant="brand" disabled={busy}>{busy ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Salvando…</> : "Salvar"}</Button>

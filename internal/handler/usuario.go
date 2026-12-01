@@ -86,8 +86,12 @@ func (h *Handler) CreateOperador(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Nome, email, senha, loja_id and praca_ids are required", http.StatusBadRequest)
 		return
 	}
-	if len(req.Nome) > 255 || len(req.Email) > 255 || len(req.Senha) < 12 || len(req.Senha) > 72 {
-		http.Error(w, "Nome/email length or password length is invalid (password: 12 to 72 bytes)", http.StatusBadRequest)
+	if len(req.Nome) > 255 || len(req.Email) > 255 {
+		http.Error(w, "Nome/email length is invalid", http.StatusBadRequest)
+		return
+	}
+	if err := validateTenantPassword(req.Senha); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	parsedEmail, err := mail.ParseAddress(req.Email)
@@ -222,8 +226,12 @@ func (h *Handler) CreatePainelViewer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Nome, email, senha and loja_id are required", http.StatusBadRequest)
 		return
 	}
-	if len(req.Nome) > 255 || len(req.Email) > 255 || len(req.Senha) < 12 || len(req.Senha) > 72 {
-		http.Error(w, "Nome/email length or password length is invalid (password: 12 to 72 bytes)", http.StatusBadRequest)
+	if len(req.Nome) > 255 || len(req.Email) > 255 {
+		http.Error(w, "Nome/email length is invalid", http.StatusBadRequest)
+		return
+	}
+	if err := validateTenantPassword(req.Senha); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	parsedEmail, err := mail.ParseAddress(req.Email)
@@ -343,9 +351,15 @@ func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hasProfile := req.Nome != "" || req.Email != "" || req.Papel != "" || req.LojaID != nil
-	if (hasProfile && (req.Nome == "" || req.Email == "" || len(req.Nome) > 255 || len(req.Email) > 255)) ||
-		(req.Senha != "" && (len([]byte(req.Senha)) < 12 || len([]byte(req.Senha)) > 72)) ||
-		(!hasProfile && req.Senha == "" && req.Ativo == nil && req.Papel == "" && req.LojaID == nil) {
+	if hasProfile && (req.Nome == "" || req.Email == "" || len(req.Nome) > 255 || len(req.Email) > 255) {
+		http.Error(w, "Nome and email are required and must be at most 255 characters", http.StatusBadRequest)
+		return
+	}
+	if req.Senha != "" && len([]byte(req.Senha)) > maxPasswordLen {
+		http.Error(w, "Senha must be at most 72 bytes", http.StatusBadRequest)
+		return
+	}
+	if !hasProfile && req.Senha == "" && req.Ativo == nil && req.Papel == "" && req.LojaID == nil {
 		http.Error(w, "Provide at least one field to update", http.StatusBadRequest)
 		return
 	}
@@ -391,6 +405,14 @@ func (h *Handler) UpdateUsuarioAdmin(w http.ResponseWriter, r *http.Request) {
 	if err := h.authorizeUsuarioManagement(r, claims.UsuarioID, usuario); err != nil {
 		writeUsuarioManagementAuthorizationError(w, err)
 		return
+	}
+	// A política de senha depende do alvo: o super-admin mantém 12+; usuários
+	// de tenant aceitam o PIN curto (6+).
+	if req.Senha != "" {
+		if err := validatePasswordForUser(usuario, req.Senha); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	if req.Ativo != nil && !*req.Ativo && usuario.ID == claims.UsuarioID {
 		http.Error(w, "Cannot deactivate your own account", http.StatusForbidden)
@@ -611,8 +633,12 @@ func (h *Handler) CreateUsuario(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "loja_id is required for OPERADOR/PAINEL roles", http.StatusBadRequest)
 		return
 	}
-	if len(req.Nome) > 255 || len(req.Email) > 255 || len(req.Senha) < 12 || len(req.Senha) > 72 {
-		http.Error(w, "Nome/email length or password length is invalid (password: 12 to 72 bytes)", http.StatusBadRequest)
+	if len(req.Nome) > 255 || len(req.Email) > 255 {
+		http.Error(w, "Nome/email length is invalid", http.StatusBadRequest)
+		return
+	}
+	if err := validateTenantPassword(req.Senha); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	parsedEmail, err := mail.ParseAddress(req.Email)

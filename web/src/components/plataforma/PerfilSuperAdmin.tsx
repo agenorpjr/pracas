@@ -33,11 +33,16 @@ export function PerfilSuperAdmin({ usuario }: PerfilSuperAdminProps) {
     setError(undefined);
     setNotice("");
     try {
-      const result = await updateUsuarioAction(usuario.id, {
-        nome,
-        email,
-        ...(senha ? { senha } : {}),
-      });
+      const result = await updateUsuarioAction(
+        usuario.id,
+        {
+          nome,
+          email,
+          ...(senha ? { senha } : {}),
+        },
+        // O super-admin mantém a política forte de 12 bytes.
+        12,
+      );
       if (!result.ok) {
         setError(result);
         return;

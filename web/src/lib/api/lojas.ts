@@ -69,7 +69,7 @@ function apiErrorForResponse(response: Response, resource: string): ApiReadError
     return { ok: false, error: "not_found", message: `${resource} não encontrado ou sem acesso`, status: 404 };
   }
   if (response.status === 400) {
-    return { ok: false, error: "bad_request", message: `Identificador de ${resource} inválido`, status: 400 };
+    return { ok: false, error: "bad_request", message: `Dados inválidos para ${resource}. Confira os campos.`, status: 400 };
   }
   if (response.status === 409) {
     const message = resource === "operador"

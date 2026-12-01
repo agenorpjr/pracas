@@ -3,6 +3,7 @@ import { cleanupTenant, provisionTenant, TENANT_PASSWORD } from "./support/tenan
 
 // Usuários de tenant aceitam PIN curto (decisão de produto 2026-12-01).
 const OPERADOR_PIN = "123456";
+const OPERADOR_PIN_EDITADO = "654321";
 
 // Cobre o fluxo real de criação de usuário pela UI: o admin do tenant abre o
 // modal "Novo usuário", cria um operador com praça autorizada, confirma que ele
@@ -52,17 +53,21 @@ test("usuário: admin cria operador pelo modal e o operador loga em /operacao", 
     // A lista resume o escopo como "Operador · <loja> · 1 praça(s)".
     await expect(row).toContainText("1 praça(s)");
 
-    // A edição do operador também aceita PIN curto (regressão do minLength).
+    // A edição do operador também aceita PIN curto: troca a senha para outro
+    // PIN de 6 dígitos e confirma que o backend aceita (regressão do 12).
     await row.getByRole("button", { name: "Editar" }).click();
     const editForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Salvar" }) });
-    await expect(editForm.getByLabel(/Nova senha/)).toHaveAttribute("minlength", "6");
-    await editForm.getByRole("button", { name: "Cancelar" }).click();
+    const novaSenha = editForm.getByLabel(/Nova senha/);
+    await expect(novaSenha).toHaveAttribute("minlength", "6");
+    await novaSenha.fill(OPERADOR_PIN_EDITADO);
+    await editForm.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText(/atualizado/)).toBeVisible();
 
     // 5. O operador criado consegue logar e é encaminhado para /operacao.
     await page.context().clearCookies();
     await page.goto("/");
     await page.fill("#login-email", operadorEmail);
-    await page.fill("#login-password", OPERADOR_PIN);
+    await page.fill("#login-password", OPERADOR_PIN_EDITADO);
     await page.getByRole("button", { name: "Entrar" }).click();
     await page.waitForURL("**/operacao");
     await expect(page.getByRole("heading", { name: "Minhas praças de operação" })).toBeVisible();

@@ -37,8 +37,9 @@ export async function createPainelViewerAction(input: {
 export async function updateUsuarioAction(
 	usuarioId: string,
 	input: { nome: string; email: string; senha?: string; papel?: string; lojaId?: string; pracaIds?: string[] },
+	senhaMinima = 6,
 ): Promise<ApiReadResult<UsuarioResponse>> {
-	return updateUsuario(usuarioId, input);
+	return updateUsuario(usuarioId, input, senhaMinima);
 }
 
 export async function setUsuarioAtivoAction(usuarioId: string, ativo: boolean): Promise<ApiReadResult<UsuarioResponse>> {

@@ -75,8 +75,8 @@ export async function createPainelViewer(input: {
 	if (!input || !isUuid(input.lojaId) || typeof input.nome !== "string" || typeof input.email !== "string" || typeof input.senha !== "string") {
 		return { ok: false, error: "bad_request", message: "Informe loja, nome, email e senha", status: 400 };
 	}
-	if (!input.nome.trim() || !input.email.trim() || new TextEncoder().encode(input.senha).length < 12 || new TextEncoder().encode(input.senha).length > 72) {
-		return { ok: false, error: "bad_request", message: "Confira os dados e use senha de 12 a 72 bytes", status: 400 };
+	if (!input.nome.trim() || !input.email.trim() || new TextEncoder().encode(input.senha).length < 6 || new TextEncoder().encode(input.senha).length > 72) {
+		return { ok: false, error: "bad_request", message: "Confira os dados e use senha de 6 a 72 bytes", status: 400 };
 	}
 	return writeAuthenticatedJson(
 		"/api/v1/usuarios/visualizadores",
@@ -89,6 +89,8 @@ export async function createPainelViewer(input: {
 export async function updateUsuario(
 	usuarioId: string,
 	input: { nome: string; email: string; senha?: string; papel?: string; lojaId?: string; pracaIds?: string[] },
+	// Usuários de tenant aceitam PIN de 6; o perfil do super-admin exige 12.
+	senhaMinima = 6,
 ): Promise<ApiReadResult<UsuarioResponse>> {
 	if (!isUuid(usuarioId) || typeof input?.nome !== "string" || typeof input?.email !== "string" ||
 		(input.senha !== undefined && typeof input.senha !== "string")) {
@@ -98,8 +100,8 @@ export async function updateUsuario(
 	const email = input.email.trim();
 	const senha = input.senha ?? "";
 	if (!nome || !email || nome.length > 255 || email.length > 255 ||
-		(senha !== "" && (new TextEncoder().encode(senha).length < 12 || new TextEncoder().encode(senha).length > 72))) {
-		return { ok: false, error: "bad_request", message: "Confira nome, email e senha (12 a 72 bytes se preenchida)", status: 400 };
+		(senha !== "" && (new TextEncoder().encode(senha).length < senhaMinima || new TextEncoder().encode(senha).length > 72))) {
+		return { ok: false, error: "bad_request", message: `Confira nome, email e senha (${senhaMinima} a 72 bytes se preenchida)`, status: 400 };
 	}
 	if (input.papel !== undefined && input.papel !== "OPERADOR" && input.papel !== "PAINEL") {
 		return { ok: false, error: "bad_request", message: "Papel inválido", status: 400 };

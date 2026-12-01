@@ -461,6 +461,8 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 
 ### 2.36 Sessão 2026-12-01 — Correções para deploy de produção (Oracle Ampere/Ubuntu)
 
+- **`X-Forwarded-Host` (armadilha 2)**: o `location /` sobrescrevia os `proxy_set_header` herdados do `server`, fazendo o Next receber `web_backend` e abortar as Server Actions (`Invalid Server Actions request`, 500). Agora `location /` repete `Host`/`X-Forwarded-Host` com `$http_host` (com porta) e `X-Forwarded-Port`.
+
 #### 5.59 Ajustes de empacotamento/desktop ✅
 - **`Dockerfile.migrate`**: o `go install` do goose falhava em `alpine` (sem Go). Agora é multi-stage (`golang:1.26-alpine` → `alpine:3.21`), copiando o binário `goose`.
 - **nginx**: `limit_conn_zone` estava dentro do `server` (emerg). Movido para o contexto `http` em [`nginx/nginx.conf`](../nginx/nginx.conf).

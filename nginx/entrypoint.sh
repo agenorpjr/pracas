@@ -5,6 +5,11 @@
 # válido e este script não interfere.
 set -e
 
+# O nginx:alpine não traz openssl; instala na hora (imagem efêmera).
+if ! command -v openssl >/dev/null 2>&1; then
+  apk add --no-cache openssl >/dev/null 2>&1
+fi
+
 CERT_DIR="/etc/letsencrypt/live/seu-dominio.com"
 CERT="$CERT_DIR/fullchain.pem"
 KEY="$CERT_DIR/privkey.pem"

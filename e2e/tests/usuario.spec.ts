@@ -52,6 +52,12 @@ test("usuário: admin cria operador pelo modal e o operador loga em /operacao", 
     // A lista resume o escopo como "Operador · <loja> · 1 praça(s)".
     await expect(row).toContainText("1 praça(s)");
 
+    // A edição do operador também aceita PIN curto (regressão do minLength).
+    await row.getByRole("button", { name: "Editar" }).click();
+    const editForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Salvar" }) });
+    await expect(editForm.getByLabel(/Nova senha/)).toHaveAttribute("minlength", "6");
+    await editForm.getByRole("button", { name: "Cancelar" }).click();
+
     // 5. O operador criado consegue logar e é encaminhado para /operacao.
     await page.context().clearCookies();
     await page.goto("/");

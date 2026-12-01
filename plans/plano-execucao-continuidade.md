@@ -172,6 +172,7 @@ Legenda: ✅ concluído · ⚠️ parcial ou decisão pendente · ❌ não inici
 | 5.56 Métricas por loja | ✅ | `loja_id` em `tickets_created_total` e `sse_clients`; painéis "por loja" e "top 5 lojas" no Grafana |
 | 5.57 Badge de CI no README | ✅ | badge do workflow `ci.yml` (branch `master`) no topo do README |
 | 5.58 Política de senha curta | ✅ | usuários de tenant aceitam 6+ bytes (PIN de 6 dígitos); super-admin mantém 12+ |
+| 5.59 Deploy de produção (Oracle/Ubuntu) | ✅ | `Dockerfile.migrate` com Go, `limit_conn_zone` no contexto http, entrypoint gera certificado self-signed e compose monta só `chamada-pracas.conf` |
 
 #### Próximos passos sugeridos (menor risco / maior ganho)
 Backlog concluído. Próximas frentes possíveis: rotação de segredos (ação operacional da 5.5), `git filter-repo` no histórico, renomear `master` → `main` e canal real do Alertmanager em produção.
@@ -457,6 +458,15 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Problema**: o cabeçalho do painel exibia um quadrado verde com "CP" (iniciais de Chamada Praças) antes do nome do estabelecimento — sem significado para quem está no salão.
 - **Solução** ([`PublicPanelClient.tsx`](../web/src/components/public/PublicPanelClient.tsx)): o badge foi removido; o cabeçalho mostra apenas o nome da loja (uppercase, com sombra), mantendo status "Ao vivo", relógio, tela cheia e sair.
 - **Validação**: teste temporário garantindo que o texto "CP" não existe mais no painel + screenshot em 1280×720; Playwright 4/4.
+
+### 2.36 Sessão 2026-12-01 — Correções para deploy de produção (Oracle Ampere/Ubuntu)
+
+#### 5.59 Ajustes de empacotamento/desktop ✅
+- **`Dockerfile.migrate`**: o `go install` do goose falhava em `alpine` (sem Go). Agora é multi-stage (`golang:1.26-alpine` → `alpine:3.21`), copiando o binário `goose`.
+- **nginx**: `limit_conn_zone` estava dentro do `server` (emerg). Movido para o contexto `http` em [`nginx/nginx.conf`](../nginx/nginx.conf).
+- **Certificado SSL**: o `nginx:alpine` não tem `openssl` e o bind mount não atualizava containers já criados. Criado [`nginx/entrypoint.sh`](../nginx/entrypoint.sh) que instala `openssl` e gera um self-signed automático quando não há certificado.
+- **Config de produção**: o compose montava `./nginx/conf.d` inteiro, incluindo o `local.conf` (dev) que aponta para `localhost.crt`/`localhost.key`. Agora monta apenas [`chamada-pracas.conf`](../nginx/conf.d/chamada-pracas.conf).
+- **Validação**: stack no servidor Oracle (Ampere 2 vCPU/12 GB) com `curl -sk https://localhost/health` e `/ready` retornando 200.
 
 ### 2.35 Sessão 2026-12-01 — Política de senha curta para usuários de tenant
 

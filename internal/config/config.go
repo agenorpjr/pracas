@@ -28,6 +28,12 @@ type Config struct {
 	// SSESeqTTL é o TTL das chaves chamada_pracas:sse:seq:* no Redis (renovado
 	// a cada evento). Evita que uma chave por loja fique para sempre.
 	SSESeqTTL time.Duration
+	// MaintenanceInterval é o intervalo das tarefas de limpeza (sessões
+	// expiradas e retenção de auditoria). <= 0 desabilita a rotina.
+	MaintenanceInterval time.Duration
+	// AuditRetention é por quanto tempo os registros de audit_logs são
+	// mantidos. <= 0 desabilita a retenção.
+	AuditRetention time.Duration
 	// LoginRateLimitDisabled desativa o rate limit/lockout de login. Use
 	// apenas em desenvolvimento para não travar testes manuais.
 	LoginRateLimitDisabled bool
@@ -45,6 +51,8 @@ func Load() *Config {
 		MetricsToken:           getEnv("METRICS_TOKEN", ""),
 		RedisURL:               getEnv("REDIS_URL", ""),
 		SSESeqTTL:              getDuration("SSE_SEQ_TTL", 24*time.Hour),
+		MaintenanceInterval:    getDuration("MAINTENANCE_INTERVAL", 6*time.Hour),
+		AuditRetention:         getDuration("AUDIT_RETENTION", 180*24*time.Hour),
 		LoginRateLimitDisabled: getEnv("LOGIN_RATE_LIMIT_DISABLED", "") == "true",
 	}
 }

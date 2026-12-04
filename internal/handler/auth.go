@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -45,21 +46,26 @@ func pgtypeUUIDToUUID(u pgtype.UUID) *uuid.UUID {
 	return &result
 }
 
-// getClientIP extrai o IP do cliente do request
+// getClientIP extrai o IP do cliente do request.
+//
+// O nginx define X-Real-IP com $remote_addr (não controlável pelo cliente) e
+// anexa o IP real ao X-Forwarded-For. Por isso preferimos X-Real-IP e, no
+// X-Forwarded-For, usamos o ÚLTIMO valor (o anexado pelo proxy confiável).
+// Usar o primeiro valor permitiria burlar rate limit/lockout forjando o header.
 func getClientIP(r *http.Request) string {
-	// Verificar headers de proxy
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		// X-Forwarded-For pode ter múltiplos IPs, pegar o primeiro
-		ips := strings.Split(xff, ",")
-		return strings.TrimSpace(ips[0])
-	}
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
 		return xri
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		ips := strings.Split(xff, ",")
+		if last := strings.TrimSpace(ips[len(ips)-1]); last != "" {
+			return last
+		}
 	}
 	// Fallback para RemoteAddr
 	ip := r.RemoteAddr
-	if idx := strings.LastIndex(ip, ":"); idx != -1 {
-		ip = ip[:idx]
+	if host, _, err := net.SplitHostPort(ip); err == nil {
+		return host
 	}
 	return ip
 }

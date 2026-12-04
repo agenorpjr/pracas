@@ -121,6 +121,49 @@ de desenvolvimento:
 docker compose -f docker-compose.local.yml up -d --build
 ```
 
+## Deploy de produção (Oracle/Ubuntu)
+
+1. Copie `.env.production.example` para `.env.production` e preencha
+   `POSTGRES_PASSWORD`, `JWT_SECRET`, `METRICS_TOKEN`, `CERT_DOMAIN`,
+   `CERTBOT_EMAIL`, `CORS_ALLOWED_ORIGINS` e as variáveis SMTP de alerta.
+2. Suba o stack e aplique as migrations:
+
+   ```bash
+   ./scripts/deploy.sh --migrate
+   ```
+
+3. Emita o certificado Let's Encrypt (DNS de `CERT_DOMAIN` já apontando para o
+   servidor e portas 80/443 liberadas):
+
+   ```bash
+   ./scripts/issue-cert.sh
+   ```
+
+4. Agende a renovação no cron do host (o container `certbot` renova, mas não
+   recarrega o nginx):
+
+   ```cron
+   30 3 * * * cd /caminho/do/projeto && ./scripts/renew-cert.sh >> /var/log/chamada-pracas-cert.log 2>&1
+   ```
+
+5. Agende o backup diário e, se tiver storage offsite, configure
+   `BACKUP_REMOTE` (rclone) no `.env.production`:
+
+   ```cron
+   0 3 * * * cd /caminho/do/projeto && ./scripts/backup.sh >> /var/log/chamada-pracas-backup.log 2>&1
+   ```
+
+6. Suba a observabilidade com o canal de e-mail:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml -f observability/docker-compose.observability.yml \
+     --env-file .env.production up -d
+   ```
+
+> O Alertmanager usa **e-mail como canal padrão**. Preencha
+> `ALERTMANAGER_EMAIL_TO` e `ALERTMANAGER_SMTP_*`; webhooks são opt-in por label.
+> Em produção, não suba o `webhook-sink` (ele é só de dev).
+
 ## Endpoints principais
 
 | Método | Rota | Descrição |

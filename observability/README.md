@@ -54,9 +54,10 @@ e renotifica enquanto o incidente estiver aberto.
 
 | Rota | Receiver | Quando |
 |---|---|---|
-| default | `webhook` | alertas `warning` |
-| `severity="critical"` | `webhook-critical` | alertas críticos (repete a cada 1h) |
-| `notify="email"` | `email` | opt-in: adicione a label na regra do alerta |
+| default | `email` | todos os alertas (canal padrão de produção) |
+| `severity="critical"` | `email` | críticos (repete a cada 1h) |
+| `notify="webhook"` | `webhook` | opt-in: adicione a label na regra do alerta |
+| `notify="webhook-critical"` | `webhook-critical` | opt-in para canal dedicado |
 
 - `group_wait: 30s`, `group_interval: 5m`, `repeat_interval: 4h`.
 - **Inibição**: com `ChamadaPracasAPIDown` disparado, os alertas de 5xx/latência/SSE
@@ -70,20 +71,22 @@ Os defaults do overlay apontam para o sink de dev.
 
 | Variável | Default (dev) | Uso |
 |---|---|---|
-| `ALERTMANAGER_WEBHOOK_URL` | `http://webhook-sink:8080/alerts` | canal de warnings |
-| `ALERTMANAGER_WEBHOOK_CRITICAL_URL` | `http://webhook-sink:8080/alerts-critical` | canal de críticos |
-| `ALERTMANAGER_EMAIL_TO` | `ops@example.com` | destinatário do e-mail (opt-in) |
-| `ALERTMANAGER_SMTP_SMARTHOST` | `localhost:25` | servidor SMTP |
+| `ALERTMANAGER_EMAIL_TO` | `ops@example.com` | destinatário do e-mail (canal padrão) |
+| `ALERTMANAGER_SMTP_SMARTHOST` | `localhost:25` | servidor SMTP (ex.: `smtp.gmail.com:587`) |
 | `ALERTMANAGER_SMTP_FROM` | `alertmanager@example.com` | remetente |
 | `ALERTMANAGER_SMTP_USERNAME` / `_PASSWORD` | vazio | autenticação SMTP |
+| `ALERTMANAGER_WEBHOOK_URL` | `http://webhook-sink:8080/alerts` | canal opt-in de warnings |
+| `ALERTMANAGER_WEBHOOK_CRITICAL_URL` | `http://webhook-sink:8080/alerts-critical` | canal opt-in de críticos |
 
-Para habilitar e-mail em um alerta específico, adicione a label na regra:
+Em produção, o e-mail é o canal padrão: basta preencher `ALERTMANAGER_EMAIL_TO`
+e as variáveis `ALERTMANAGER_SMTP_*` no `.env.production`. Para usar um webhook
+em um alerta específico, adicione a label na regra:
 
 ```yaml
       - alert: ChamadaPracasHighErrorRate
         labels:
           severity: warning
-          notify: email
+          notify: webhook
 ```
 
 ### Validar
@@ -116,7 +119,12 @@ docker compose -f docker-compose.dev.yml -f observability/docker-compose.observa
 
   O arquivo `metrics_token` deve conter apenas o token (montado como segredo).
 
-- **Notificações**: exporte `ALERTMANAGER_WEBHOOK_URL` /
-  `ALERTMANAGER_WEBHOOK_CRITICAL_URL` (Slack, Teams, n8n, PagerDuty...) e as
-  variáveis SMTP se for usar e-mail. **Remova o serviço `webhook-sink`** do
-  overlay em produção — ele existe só para inspecionar o payload em dev.
+- **Notificações por e-mail (canal padrão)**: preencha `ALERTMANAGER_EMAIL_TO`
+  e `ALERTMANAGER_SMTP_*` no `.env.production`. Exemplo com Gmail:
+  `ALERTMANAGER_SMTP_SMARTHOST=smtp.gmail.com:587` e uma senha de app em
+  `ALERTMANAGER_SMTP_PASSWORD`. O Alertmanager usa STARTTLS (`smtp_require_tls`).
+- **Webhooks (opcional)**: se quiser Slack/Teams/PagerDuty, exporte
+  `ALERTMANAGER_WEBHOOK_URL` / `ALERTMANAGER_WEBHOOK_CRITICAL_URL` e adicione a
+  label `notify="webhook"` (ou `notify="webhook-critical"`) na regra.
+- **Remova o serviço `webhook-sink`** do overlay em produção — ele existe só
+  para inspecionar o payload em dev.

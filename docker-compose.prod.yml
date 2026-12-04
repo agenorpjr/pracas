@@ -1,5 +1,8 @@
 services:
   migrate:
+    # Serviço one-shot: só roda quando chamado explicitamente
+    # (`docker compose --profile migrate run --rm migrate up`).
+    profiles: ["migrate"]
     build:
       context: .
       dockerfile: Dockerfile.migrate
@@ -17,6 +20,10 @@ services:
   nginx:
     image: nginx:alpine
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    environment:
+      # Domínio usado pelo entrypoint para gerar o fallback self-signed e
+      # pelo certbot para emitir/renovar o certificado real.
+      - CERT_DOMAIN=${CERT_DOMAIN:-pracas.intelligate.com.br}
     ports:
       - "80:80"
       - "443:443"
@@ -59,12 +66,22 @@ services:
       - REDIS_URL=redis://redis:6379/0
       # TTL das chaves de seq por loja (renovado a cada evento).
       - SSE_SEQ_TTL=${SSE_SEQ_TTL:-24h}
+      # Limpeza periódica de sessões expiradas e retenção de auditoria.
+      - MAINTENANCE_INTERVAL=${MAINTENANCE_INTERVAL:-6h}
+      - AUDIT_RETENTION=${AUDIT_RETENTION:-4320h}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     restart: unless-stopped
+    healthcheck:
+      # O distroless não tem curl/wget; o próprio binário faz o GET local.
+      test: ["CMD", "/api", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     deploy:
       resources:
         limits:
@@ -85,6 +102,12 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     deploy:
       resources:
         limits:

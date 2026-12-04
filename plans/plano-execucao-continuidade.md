@@ -537,6 +537,22 @@ Regra: qualquer alteração no proxy do Next.js deve preservar o upgrade de WebS
 - **Bug de hidratação corrigido**: o `Badge` (que renderiza `<div>`) estava dentro de um `<p>` no painel de status, gerando erro de nesting do React e perda de foco; virou `<div>`.
 - **Validação**: teste temporário digitando sem clicar (antes e depois da chamada) + screenshot em 1280×900; Playwright 4/4.
 
+### 2.37 Sessão 2026-12-04 — Roadmap de ondas e Onda 1 (partes 1 e 2)
+
+- **Documento novo**: [`plans/roadmap-ondas-producao.md`](roadmap-ondas-producao.md) organiza as três ondas (produção confiável, escala/operação e produto) com problema, ação, arquivos, aceite e risco.
+- **Limpeza**: removidos `{cmd/` (artefato acidental), SVGs padrão do Next sem uso, `internal/middleware/payload.go` + teste (código morto do item 5.14), `plans/handoff-proxima-janela.md`, `plans/plano-continuidade.md` e `cookies*.txt`.
+- **Onda 1 implementada (parte 1)**:
+  - **1.3 Healthcheck real**: flag `-healthcheck` no binário ([`cmd/api/main.go`](../cmd/api/main.go)), `healthcheck` nos serviços `api`/`web` do [`docker-compose.prod.yml`](../docker-compose.prod.yml) e `deploy.sh` validando `https://localhost/ready`.
+  - **1.4/1.5 Manutenção**: pacote [`internal/maintenance`](../internal/maintenance/maintenance.go) limpa sessões expiradas e aplica retenção de `audit_logs` (`MAINTENANCE_INTERVAL`, `AUDIT_RETENTION`).
+  - **1.9 IP confiável**: `getClientIP` prioriza `X-Real-IP` e usa o **último** `X-Forwarded-For` (o anexado pelo nginx), evitando bypass de rate limit/lockout por header forjado ([`internal/handler/auth.go`](../internal/handler/auth.go), [`internal/handler/audit.go`](../internal/handler/audit.go)).
+  - **1.11/1.12**: `.env.production.example` alinhado ao código e serviço `migrate` em `profiles: ["migrate"]`.
+- **Onda 1 implementada (parte 2)**:
+  - **1.1 TLS**: domínio `pracas.intelligate.com.br` no nginx e no entrypoint (`CERT_DOMAIN`); criados [`scripts/issue-cert.sh`](../scripts/issue-cert.sh) (emissão inicial) e [`scripts/renew-cert.sh`](../scripts/renew-cert.sh) (renovação + reload do nginx).
+  - **1.8 Alertas por e-mail**: o Alertmanager passou a usar `email` como receiver padrão ([`observability/alertmanager/alertmanager.yml.tmpl`](../observability/alertmanager/alertmanager.yml.tmpl)); webhooks ficaram opt-in por label.
+  - **1.6 Backup offsite**: [`scripts/backup.sh`](../scripts/backup.sh) copia o dump para `BACKUP_REMOTE` via rclone quando configurado.
+  - **1.2/1.11**: `METRICS_TOKEN`, `CERT_DOMAIN`, `CERTBOT_EMAIL`, SMTP e backup documentados no [`.env.production.example`](../.env.production.example).
+- **Pendente na Onda 1**: definir `METRICS_TOKEN` (1.2), escolher o storage offsite (1.6), rotacionar segredos (1.7), configurar SMTP real (1.8) e revisar os rate limits × NAT (1.10).
+
 ---
 
 ## 3. Ambiente de desenvolvimento

@@ -10,10 +10,10 @@
 # nenhuma variável exportada.
 #
 # Canais:
-#   - webhook / webhook-critical: plugáveis (Slack, Teams, n8n, PagerDuty...).
-#     Em dev apontam para o webhook-sink do overlay.
-#   - email: opt-in. Basta adicionar a label notify="email" na regra de alerta
-#     (observability/prometheus/alerts.yml) e configurar as variáveis SMTP.
+#   - email: canal padrão (configurado por ALERTMANAGER_SMTP_* e
+#     ALERTMANAGER_EMAIL_TO). Todos os alertas vão para o e-mail por default.
+#   - webhook / webhook-critical: opt-in por label (notify="webhook" ou
+#     notify="webhook-critical"). Em dev apontam para o webhook-sink do overlay.
 
 global:
   resolve_timeout: 5m
@@ -24,20 +24,23 @@ global:
   smtp_require_tls: true
 
 route:
-  receiver: webhook
+  # E-mail é o canal padrão (produção sem webhook configurado).
+  receiver: email
   group_by: ['alertname', 'severity']
   group_wait: 30s
   group_interval: 5m
   # Um incidente que continua aberto é renotificado a cada 4h (não a cada 15s).
   repeat_interval: 4h
   routes:
-    # E-mail opt-in por label: adicione notify="email" à regra do alerta.
-    - matchers: ['notify="email"']
-      receiver: email
-      repeat_interval: 4h
-    # Críticos vão para o canal dedicado e repetem mais cedo.
-    - matchers: ['severity="critical"']
+    # Webhook opt-in por label: adicione notify="webhook" à regra do alerta.
+    - matchers: ['notify="webhook"']
+      receiver: webhook
+    - matchers: ['notify="webhook-critical"']
       receiver: webhook-critical
+      repeat_interval: 1h
+    # Críticos repetem mais cedo no e-mail.
+    - matchers: ['severity="critical"']
+      receiver: email
       repeat_interval: 1h
 
 receivers:

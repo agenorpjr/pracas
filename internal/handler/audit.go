@@ -2,9 +2,7 @@ package handler
 
 import (
 	"context"
-	"net"
 	"net/http"
-	"strings"
 
 	"chamada-pracas/internal/audit"
 	"chamada-pracas/internal/auth"
@@ -52,14 +50,7 @@ func (h *Handler) recordAuditFromRequest(
 }
 
 // clientIP resolve o IP do cliente respeitando o proxy reverso.
+// Delega para getClientIP para manter uma única política de confiança.
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {
-			return first
-		}
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
-	}
-	return r.RemoteAddr
+	return getClientIP(r)
 }

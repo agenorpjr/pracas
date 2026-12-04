@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,12 +19,21 @@ import (
 	"chamada-pracas/internal/db"
 	"chamada-pracas/internal/events"
 	"chamada-pracas/internal/handler"
+	"chamada-pracas/internal/maintenance"
 	"chamada-pracas/internal/metrics"
 	"chamada-pracas/internal/middleware"
 	"chamada-pracas/internal/querier"
 )
 
 func main() {
+	// Healthcheck local para o HEALTHCHECK do container (distroless não tem
+	// curl/wget). Uso: /api -healthcheck
+	healthcheck := flag.Bool("healthcheck", false, "executa um healthcheck local e sai")
+	flag.Parse()
+	if *healthcheck {
+		os.Exit(runHealthcheck())
+	}
+
 	// Load .env file if exists
 	_ = godotenv.Load()
 
@@ -89,6 +99,11 @@ func main() {
 	// Métricas Prometheus (5.17)
 	metricsCollector := metrics.New()
 	h.SetMetrics(metricsCollector)
+
+	// Tarefas periódicas de limpeza: sessões expiradas e retenção de auditoria.
+	maintenanceCtx, cancelMaintenance := context.WithCancel(context.Background())
+	defer cancelMaintenance()
+	maintenance.New(database.Pool, cfg.MaintenanceInterval, cfg.AuditRetention).Start(maintenanceCtx)
 
 	// Create router
 	r := chi.NewRouter()
@@ -249,6 +264,24 @@ func main() {
 	}
 
 	log.Info().Msg("Server exited properly")
+}
+
+// runHealthcheck consulta /health no próprio processo e retorna 0 (ok) ou 1.
+func runHealthcheck() int {
+	port := os.Getenv("API_PORT")
+	if port == "" {
+		port = "8080"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + port + "/health")
+	if err != nil {
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }
 
 // metricsHandler aplica autenticação bearer opcional ao endpoint /metrics.

@@ -44,8 +44,27 @@ func TestRecordAuditFromRequestUsesClaimsAndForwardedIP(t *testing.T) {
 	require.Equal(t, usuarioID, *entry.UsuarioID)
 	require.NotNil(t, entry.RecursoID)
 	require.Equal(t, recursoID, *entry.RecursoID)
-	require.Equal(t, "203.0.113.7", entry.IP)
+	// O último IP do X-Forwarded-For é o anexado pelo nginx confiável; o
+	// primeiro pode ser forjado pelo cliente.
+	require.Equal(t, "10.0.0.1", entry.IP)
 	require.Equal(t, "Centro", entry.Detalhes["nome"])
+}
+
+func TestClientIPPrefersXRealIPOverForwardedFor(t *testing.T) {
+	req, err := http.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-Real-IP", "198.51.100.9")
+	req.Header.Set("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
+
+	require.Equal(t, "198.51.100.9", getClientIP(req))
+}
+
+func TestClientIPIgnoresSpoofedFirstForwardedFor(t *testing.T) {
+	req, err := http.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.9")
+
+	require.Equal(t, "198.51.100.9", getClientIP(req))
 }
 
 func TestRecordAuditWithoutRecorderIsNoop(t *testing.T) {

@@ -97,7 +97,7 @@ pull_images() {
 run_migrations() {
     if [[ "$RUN_MIGRATIONS" == true ]]; then
         log_info "Running database migrations..."
-        docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" run --rm migrate up
+        docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" --profile migrate run --rm migrate up
     fi
 }
 
@@ -122,7 +122,10 @@ check_health() {
 
     log_info "Checking API health..."
     while [[ $attempt -le $max_attempts ]]; do
-        if curl -sf http://localhost/health > /dev/null 2>&1; then
+        # O nginx redireciona HTTP -> HTTPS; validar direto no HTTPS evita
+        # falso positivo (301 é sucesso para o curl sem -L). /ready valida
+        # banco e bus SSE, não só o processo.
+        if curl -fsk https://localhost/ready > /dev/null 2>&1; then
             log_info "API health check passed"
             break
         fi
@@ -138,7 +141,7 @@ check_health() {
     log_info "Checking Web health..."
     attempt=1
     while [[ $attempt -le $max_attempts ]]; do
-        if curl -sf http://localhost/ > /dev/null 2>&1; then
+        if curl -fsk https://localhost/ > /dev/null 2>&1; then
             log_info "Web health check passed"
             break
         fi

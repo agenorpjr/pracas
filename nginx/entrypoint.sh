@@ -10,16 +10,18 @@ if ! command -v openssl >/dev/null 2>&1; then
   apk add --no-cache openssl >/dev/null 2>&1
 fi
 
-CERT_DIR="/etc/letsencrypt/live/seu-dominio.com"
+CERT_DOMAIN="${CERT_DOMAIN:-pracas.intelligate.com.br}"
+CERT_DIR="/etc/letsencrypt/live/$CERT_DOMAIN"
 CERT="$CERT_DIR/fullchain.pem"
 KEY="$CERT_DIR/privkey.pem"
 
 if [ ! -f "$CERT" ] || [ ! -f "$KEY" ]; then
-  echo "[entrypoint] certificado não encontrado, gerando self-signed para localhost"
+  echo "[entrypoint] certificado não encontrado, gerando self-signed para $CERT_DOMAIN"
   mkdir -p "$CERT_DIR"
   openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
     -keyout "$KEY" -out "$CERT" \
-    -subj "/C=BR/ST=SaoPaulo/L=SaoPaulo/O=ChamadaPracas/CN=localhost" >/dev/null 2>&1
+    -subj "/C=BR/ST=SaoPaulo/L=SaoPaulo/O=ChamadaPracas/CN=$CERT_DOMAIN" \
+    -addext "subjectAltName=DNS:$CERT_DOMAIN" >/dev/null 2>&1
   chmod 644 "$CERT" "$KEY"
 fi
 

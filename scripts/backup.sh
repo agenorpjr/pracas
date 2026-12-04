@@ -5,8 +5,8 @@
 set -euo pipefail
 
 # Configuration
-BACKUP_DIR="/mnt/block-volume/backups"
-RETENTION_DAYS=7
+BACKUP_DIR="${BACKUP_DIR:-/mnt/block-volume/backups}"
+RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 DATE=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILE="${BACKUP_DIR}/chamada_pracas_${DATE}.sql.gz"
 LATEST_LINK="${BACKUP_DIR}/latest.sql.gz"
@@ -72,6 +72,22 @@ if docker compose -f docker-compose.prod.yml exec -T postgres pg_dump \
     else
         log_error "Backup file is empty!"
         exit 1
+    fi
+
+    # Offsite (opcional): copia o dump para o destino rclone configurado.
+    # Configure BACKUP_REMOTE no .env.production (ex.: oci:bucket/pracas).
+    if [[ -n "${BACKUP_REMOTE:-}" ]]; then
+        if command -v rclone >/dev/null 2>&1; then
+            log_info "Enviando backup para $BACKUP_REMOTE..."
+            if rclone copy "$BACKUP_FILE" "$BACKUP_REMOTE" --no-traverse; then
+                log_info "Backup offsite concluído"
+            else
+                log_error "Falha no backup offsite"
+                exit 1
+            fi
+        else
+            log_warn "BACKUP_REMOTE definido, mas rclone não está instalado; backup apenas local"
+        fi
     fi
 
 else

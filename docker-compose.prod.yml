@@ -99,6 +99,9 @@ services:
     environment:
       - BACKEND_URL=http://api:8080
       - NODE_ENV=production
+      # O Next.js standalone usa HOSTNAME para o bind; sem isso ele escuta no
+      # hostname do container e o healthcheck em 127.0.0.1 falha.
+      - HOSTNAME=0.0.0.0
     depends_on:
       - api
     restart: unless-stopped
